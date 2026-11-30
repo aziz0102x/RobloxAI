@@ -1,4 +1,4 @@
--- Inxv Hub v3.4 | Mobile-first module launcher
+-- Inxv Hub v3.5 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 4",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 5",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -326,8 +326,7 @@ local titan={
         local rebirthBtn
         local rebirthEnabled=false
         local rebirthEpoch=0
-        local rebirthRemote
-        local rebirthRequested=false
+        local rebirthBusy=false
         local rebirthCount=0
         local speedRecord=nil
         local function restoreSpeed()
@@ -383,14 +382,9 @@ local titan={
             end
         end
         local function setRebirth(v)
-            if not v and rebirthRequested and rebirthRemote and rebirthRemote.Parent then
-                local ok,err=pcall(function() rebirthRemote:FireServer(false) end)
-                if not ok then warn("[Inxv] Rebirth AUS request failed: "..tostring(err)) end
-            end
-            rebirthRequested=false
+            rebirthBusy=false
             rebirthEnabled=v
             rebirthEpoch=rebirthEpoch+1
-            rebirthRemote=nil
             rebirthCount=0
             if rebirthBtn and rebirthBtn.Parent then
                 rebirthBtn.Text=v and "REBIRTH: AN" or "REBIRTH: AUS"
@@ -700,7 +694,7 @@ local titan={
         end
         rebirthBtn=ctx.button(farm,"REBIRTH: AUS",8,207,143,34,function()
             setRebirth(not rebirthEnabled)
-            message(rebirthEnabled and "Auto Rebirth: suche Event ..." or "Auto Rebirth aus.")
+            message(rebirthEnabled and "Auto Rebirth: warte auf 100%." or "Auto Rebirth aus.")
         end,pageConnections,C.card)
         rebirthBtn.TextSize=12
         ctx.button(farm,"Zum Monitor",156,207,135,34,function() setFarm(false) end,pageConnections,C.card)
@@ -832,7 +826,7 @@ local titan={
             while alive and not dead do
                 task.wait(clickEnabled and 1/60 or 0.15)
                 if not alive or dead then break end
-                if clickEnabled and not modal() and character() then
+                if clickEnabled and not rebirthBusy and not modal() and character() then
                     if not clickRemote then
                         local epoch=clickEpoch
                         if farmMode then
@@ -887,58 +881,224 @@ local titan={
                 end
             end
         end)
-        local function discoverRebirth()
-            local folder=RS:FindFirstChild("Remotes")
-            local event=folder and folder:FindFirstChild("AutoRebirthToggle")
-            if event and event:IsA("RemoteEvent") then return event end
+        -- Use only the ordinary free rebirth UI, not the paid auto-rebirth remote.
+        local function uiText(o)
+            if not (o:IsA("TextLabel") or o:IsA("TextButton")) then return "" end
+            return tostring(o.Text or ""):gsub("<[^>]*>",""):match("^%s*(.-)%s*$") or ""
+        end
+        local function rebirthText(t)
+            local n=normalize(t)
+            return n=="rebirth" or n=="wiedergeburt"
+        end
+        local function skipText(t)
+            local n=normalize(t)
+            return n=="skiprebirth" or n=="rebirthskip" or n=="wiedergeburtüberspringen" or n=="wiedergeburtuberspringen" or n=="wiedergeburtueberspringen"
+        end
+        local function closeText(t)
+            local n=normalize(t)
+            return n=="verlassen" or n=="close" or n=="exit" or n=="leave"
+        end
+        local function safeButton(o)
+            if not o:IsA("GuiButton") or not visible(o) or o:IsDescendantOf(gui) or not o.Active then return false end
+            local ok,interactable=pcall(function() return o.Interactable end)
+            if ok and interactable==false then return false end
+            local p=o
+            while p and p~=pg do
+                if blocked(p.Name) or normalize(p.Name):find("skip",1,true) then return false end
+                p=p.Parent
+            end
+            for _,d in ipairs(o:GetDescendants()) do
+                local t=uiText(d)
+                if blocked(t) or skipText(t) then return false end
+            end
+            local t=uiText(o)
+            return not blocked(t) and not skipText(t)
+        end
+        local function associatedButton(o,scope)
+            local p=o
+            while p and p~=scope do
+                if safeButton(p) then return p end
+                p=p.Parent
+            end
+            if scope and safeButton(scope) then return scope end
             return nil
         end
-        local function rebirthMessage(t)
-            print("[Inxv] "..t)
-            if not clickEnabled and not farmMode then message(t) end
+        local function uniqueButton(set)
+            local result
+            for o in pairs(set) do
+                if result and result~=o then return nil end
+                result=o
+            end
+            return result
+        end
+        local function descendantsWithSelf(o)
+            local list=o:GetDescendants()
+            table.insert(list,o)
+            return list
+        end
+        local function menuInfo()
+            local free,exit,ready
+            for _,marker in ipairs(pg:GetDescendants()) do
+                if not marker:IsDescendantOf(gui) and visible(marker) and skipText(uiText(marker)) then
+                    local scope=marker.Parent
+                    for _=1,6 do
+                        if not scope or scope==pg or scope:IsA("ScreenGui") then break end
+                        local buttons,exits={},{}
+                        local progress,full=false,false
+                        for _,o in ipairs(descendantsWithSelf(scope)) do
+                            if visible(o) and not o:IsDescendantOf(gui) then
+                                local t=uiText(o)
+                                local cur,goal=t:match("^%s*(%d+)%s*/%s*(%d+)%s*$")
+                                if cur and tonumber(goal)>0 then
+                                    progress=true
+                                    if tonumber(cur)>=tonumber(goal) then full=true end
+                                end
+                                if rebirthText(t) then
+                                    local btn=associatedButton(o,scope)
+                                    if btn then buttons[btn]=true end
+                                elseif closeText(t) then
+                                    local btn=associatedButton(o,scope)
+                                    if btn then exits[btn]=true end
+                                end
+                            end
+                        end
+                        local btn,close=uniqueButton(buttons),uniqueButton(exits)
+                        if progress and btn and close and btn~=close then
+                            if free and free~=btn then return nil,nil,false end
+                            free,exit,ready=btn,close,full
+                            break
+                        end
+                        scope=scope.Parent
+                    end
+                end
+            end
+            return free,exit,ready
+        end
+        local function readyIcon()
+            local candidates={}
+            local cam=WS.CurrentCamera
+            if not cam then return nil end
+            local v=cam.ViewportSize
+            for _,marker in ipairs(pg:GetDescendants()) do
+                if not marker:IsDescendantOf(gui) and visible(marker) and uiText(marker):match("^100%s*%%$") then
+                    local scope=marker
+                    for _=1,4 do
+                        if not scope or not scope:IsA("GuiObject") or scope:IsDescendantOf(gui) then break end
+                        if scope.AbsoluteSize.X>v.X*.36 or scope.AbsoluteSize.Y>v.Y*.46 then break end
+                        local found={}
+                        local all={}
+                        local title=false
+                        for _,o in ipairs(descendantsWithSelf(scope)) do
+                            if visible(o) then
+                                if safeButton(o) then all[o]=true end
+                                if rebirthText(uiText(o)) then
+                                    title=true
+                                    local btn=associatedButton(o,scope)
+                                    if btn then found[btn]=true end
+                                end
+                            end
+                        end
+                        local btn=uniqueButton(found)
+                        if not btn and title then btn=uniqueButton(all) end
+                        if btn then candidates[btn]=true; break end
+                        scope=scope.Parent
+                    end
+                end
+            end
+            return uniqueButton(candidates)
+        end
+        local function tapFreeButton(btn)
+            if not btn or not safeButton(btn) then return false end
+            local p=btn.AbsolutePosition+btn.AbsoluteSize/2
+            if btn.AbsoluteSize.X<4 or btn.AbsoluteSize.Y<4 then return false end
+            local ok,hits=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return false end
+            local reached=false
+            for _,o in ipairs(hits) do
+                if visible(o) then
+                    if o==btn or o:IsDescendantOf(btn) then reached=true; break end
+                    if o:IsA("GuiButton") or o:IsA("TextBox") or o:IsDescendantOf(shell) or (o.Active and not btn:IsDescendantOf(o)) then return false end
+                end
+            end
+            if not reached then return false end
+            local got,vim=pcall(function() return game:GetService("VirtualInputManager") end)
+            if not got or not vim then return false end
+            local x,y=math.floor(p.X),math.floor(p.Y)
+            local sent=pcall(function()
+                vim:SendMouseButtonEvent(x,y,0,true,game,0)
+                vim:SendMouseButtonEvent(x,y,0,false,game,0)
+            end)
+            if not sent then pcall(function() vim:SendMouseButtonEvent(x,y,0,false,game,0) end) end
+            return sent
+        end
+        local function rbStatus(t)
+            if rebirthBtn and rebirthBtn.Parent then rebirthBtn.Text=t end
         end
         local rebirthWorker=task.spawn(function()
-            local seenEpoch=-1
-            local previous
-            local missingSince
+            local nextTry=0
+            local epochSeen=-1
             while alive and not dead do
-                task.wait(0.5)
+                task.wait(0.8)
                 if not alive or dead then break end
-                if seenEpoch~=rebirthEpoch then
-                    seenEpoch=rebirthEpoch; previous=nil; missingSince=nil
-                end
-                if rebirthEnabled then
-                    if not rebirthRequested and not modal() and character() then
-                        local event=discoverRebirth()
-                        if event then
-                            previous=localValues().rebirth
-                            rebirthRemote=event
-                            local ok,err=pcall(function() event:FireServer(true) end)
-                            if ok then
-                                rebirthRequested=true
-                                rebirthBtn.Text="REBIRTH: WARTET"
-                                rebirthMessage("AutoRebirthToggle(true) gesendet; warte auf Bestätigung.")
-                            else
-                                setRebirth(false)
-                                message("AutoRebirthToggle nicht aufrufbar.")
-                                warn("[Inxv] "..tostring(err))
+                if epochSeen~=rebirthEpoch then epochSeen=rebirthEpoch; nextTry=0 end
+                if rebirthEnabled and os.clock()>=nextTry and not modal() and not UIS:GetFocusedTextBox() and character() then
+                    local epoch=rebirthEpoch
+                    local function active() return alive and not dead and rebirthEnabled and epoch==rebirthEpoch end
+                    local ok,err=pcall(function()
+                        local free,close,ready=menuInfo()
+                        if not free then
+                            local icon=readyIcon()
+                            if not icon then rbStatus("REBIRTH: WARTET"); return end
+                            rebirthBusy=true
+                            if not minimized then toggleMin(); task.wait(0.35) end
+                            if not active() or modal() or not tapFreeButton(icon) then
+                                rbStatus("REBIRTH: UI"); return
                             end
+                            local deadline=os.clock()+2
+                            repeat
+                                task.wait(0.2)
+                                if not active() or modal() then return end
+                                free,close,ready=menuInfo()
+                            until free or os.clock()>=deadline
+                            if not free then rbStatus("REBIRTH: MENÜ"); return end
+                        end
+                        if not ready then
+                            rbStatus("REBIRTH: WARTET")
+                            return
+                        end
+                        rebirthBusy=true
+                        if not minimized then toggleMin(); task.wait(0.35) end
+                        if not active() or modal() then return end
+                        free,close,ready=menuInfo()
+                        if not free or not ready then return end
+                        local before=localValues().rebirth
+                        if not tapFreeButton(free) then rbStatus("REBIRTH: UI"); return end
+                        rbStatus("REBIRTH: PRÜFT")
+                        local deadline=os.clock()+3
+                        local success=false
+                        repeat
+                            task.wait(0.2)
+                            if not active() then return end
+                            local current=localValues().rebirth
+                            local f,_,r=menuInfo()
+                            success=(before~=nil and current~=nil and current>before) or (f~=nil and not r)
+                        until success or os.clock()>=deadline
+                        if success then
+                            rebirthCount=rebirthCount+1
+                            rbStatus("REBIRTH: "..rebirthCount)
+                            print("[Inxv] Free rebirth: progress changed.")
+                            local _,exit=menuInfo()
+                            if exit and active() and not modal() then tapFreeButton(exit) end
                         else
-                            missingSince=missingSince or os.clock()
-                            if os.clock()-missingSince>5 then
-                                setRebirth(false); message("AutoRebirthToggle nicht gefunden.")
-                            end
+                            rbStatus("REBIRTH: PRÜFEN")
+                            print("[Inxv] Free rebirth click not confirmed.")
                         end
-                    elseif rebirthRequested then
-                        local current=localValues().rebirth
-                        if current~=nil then
-                            if previous~=nil and current>previous then
-                                rebirthCount=rebirthCount+(current-previous)
-                                rebirthBtn.Text="REBIRTH: "..tostring(rebirthCount)
-                                rebirthMessage("Auto Rebirth bestätigt: "..tostring(rebirthCount))
-                            end
-                            previous=current
-                        end
+                    end)
+                    rebirthBusy=false
+                    nextTry=os.clock()+3
+                    if not ok then
+                        warn("[Inxv] Rebirth UI: "..tostring(err))
+                        if active() then rbStatus("REBIRTH: FEHLER") end
                     end
                 end
             end
@@ -994,7 +1154,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 4"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 5"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
