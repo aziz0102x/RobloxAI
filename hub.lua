@@ -1,4 +1,4 @@
--- Inxv Hub v2.8 | Mobile-first module launcher
+-- Inxv Hub v2.9 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2 . 8",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2 . 9",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -318,6 +318,11 @@ local titan={
         -- Optional local navigation speed; never force a server correction.
         local speedEnabled=false
         local speedBtn
+        local clickBtn
+        local clickEnabled=false
+        local clickCount=0
+        local clickInput
+        local clickBackend
         local speedRecord=nil
         local function restoreSpeed()
             local rec=speedRecord; speedRecord=nil
@@ -362,8 +367,16 @@ local titan={
         local function message(t)
             if farmStatus and farmStatus.Parent then farmStatus.Text=t end
         end
+        local function setClick(v)
+            clickEnabled=v
+            if clickBtn and clickBtn.Parent then
+                clickBtn.Text=v and "AUTOCLICK: AN" or "AUTOCLICK: AUS"
+                clickBtn.TextColor3=v and C.green or C.white
+            end
+        end
         local function stopFarm(t,keepSpeed)
             if not keepSpeed then
+                setClick(false)
                 speedEnabled=false; restoreSpeed()
                 if speedBtn and speedBtn.Parent then speedBtn.Text="SPEED x3: AUS"; speedBtn.TextColor3=C.white end
             end
@@ -630,7 +643,7 @@ local titan={
         end,pageConnections,C.card)
         ctx.button(farm,"Auto Power",8,123,208,34,function() beginFarm("power") end,pageConnections,C.green,C.bg)
         ctx.button(farm,"Wandroute starten",228,123,208,34,function() beginFarm("wins") end,pageConnections,C.green,C.bg)
-        speedBtn=ctx.button(farm,"SPEED x3: AUS",8,163,138,34,function()
+        speedBtn=ctx.button(farm,"SPEED x3: AUS",8,163,101,34,function()
             speedEnabled=not speedEnabled
             if speedEnabled then
                 local _,h=character()
@@ -646,8 +659,15 @@ local titan={
             speedBtn.Text=speedEnabled and "SPEED x3: AN" or "SPEED x3: AUS"
             speedBtn.TextColor3=speedEnabled and C.green or C.white
         end,pageConnections,C.card)
-        ctx.button(farm,"STOP",154,163,136,34,function() stopFarm() end,pageConnections,C.card)
-        ctx.button(farm,"Route löschen",298,163,138,34,function()
+        clickBtn=ctx.button(farm,"AUTOCLICK: AUS",114,163,116,34,function()
+            setClick(not clickEnabled)
+            clickCount=0
+            if clickEnabled then message("AutoClick an. Hub minimieren.")
+            else message("AutoClick aus.") end
+        end,pageConnections,C.card)
+        clickBtn.TextSize=11
+        ctx.button(farm,"STOP",235,163,75,34,function() stopFarm() end,pageConnections,C.card)
+        ctx.button(farm,"Route löschen",315,163,121,34,function()
             stopFarm(); table.clear(route); updatePoints(); message("Wandroute gelöscht.")
         end,pageConnections,C.card)
         local function setFarm(v)
@@ -726,9 +746,79 @@ local titan={
                 end
             end
         end)
+        local function clearClickPoint()
+            local cam=WS.CurrentCamera
+            if not cam then return nil end
+            local v=cam.ViewportSize
+            if v.X<120 or v.Y<120 then return nil end
+            for _,p in ipairs({Vector2.new(v.X*.5,v.Y*.5),Vector2.new(v.X*.42,v.Y*.53),Vector2.new(v.X*.58,v.Y*.53)}) do
+                local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+                if ok then
+                    local blocked=false
+                    for _,o in ipairs(objects) do
+                        if o:IsDescendantOf(shell) or o:IsA("GuiButton") or o:IsA("TextBox") or o.Active then blocked=true; break end
+                    end
+                    if not blocked then return p end
+                end
+            end
+            return nil
+        end
+        local function sendClick(p)
+            if not clickBackend then
+                local ok,obj=pcall(function() return UIS:CreateVirtualInput() end)
+                if ok and obj then clickInput=obj; clickBackend="virtual"
+                else
+                    local ok2,obj2=pcall(function() return game:GetService("VirtualInputManager") end)
+                    if not ok2 or not obj2 then return false end
+                    clickInput=obj2; clickBackend="manager"
+                end
+            end
+            if clickBackend=="virtual" then
+                local ok=pcall(function()
+                    clickInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,true,0)
+                    clickInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,false,0)
+                end)
+                if not ok then
+                    pcall(function() clickInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,false,0) end)
+                    local got,obj=pcall(function() return game:GetService("VirtualInputManager") end)
+                    if got and obj then clickInput=obj; clickBackend="manager" else return false end
+                else return true end
+            end
+            local ok=pcall(function()
+                clickInput:SendMouseButtonEvent(math.floor(p.X),math.floor(p.Y),0,true,game,0)
+                clickInput:SendMouseButtonEvent(math.floor(p.X),math.floor(p.Y),0,false,game,0)
+            end)
+            if not ok then pcall(function() clickInput:SendMouseButtonEvent(math.floor(p.X),math.floor(p.Y),0,false,game,0) end) end
+            return ok
+        end
+        local clickWorker=task.spawn(function()
+            local last=os.clock()
+            local sent=0
+            while alive and not dead do
+                task.wait(clickEnabled and 1/60 or 0.15)
+                if not alive or dead then break end
+                if clickEnabled and minimized and not modal() and not UIS:GetFocusedTextBox() and character() then
+                    local p=clearClickPoint()
+                    if p then
+                        if sendClick(p) then
+                            clickCount=clickCount+1; sent=sent+1
+                        else
+                            setClick(false); message("AutoClick: Eingabe nicht unterstützt.")
+                        end
+                    elseif not farmMode then message("AutoClick pausiert: UI im Weg.") end
+                end
+                if os.clock()-last>=1 then
+                    if clickEnabled and not farmMode then
+                        if not minimized then message("AutoClick: Hub minimieren.")
+                        elseif sent>0 then message(string.format("AutoClick: %.0f/s | %d gesendet",sent/(os.clock()-last),clickCount)) end
+                    end
+                    last=os.clock(); sent=0
+                end
+            end
+        end)
         return function()
             alive=false; stopFarm()
-            pcall(task.cancel,worker); pcall(task.cancel,speedWorker)
+            pcall(task.cancel,worker); pcall(task.cancel,speedWorker); pcall(task.cancel,clickWorker)
         end
     end
 }
@@ -777,7 +867,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 8"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 9"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
