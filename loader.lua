@@ -1,4 +1,4 @@
--- Roblox Lern-KI 2.1 | Offline | Bewegungsagent
+-- Roblox Lern-KI 2.2 | Offline | Bewegungsagent
 -- Nur in Erlebnissen verwenden, die Automatisierung erlauben.
 -- Kein LLM, kein Netzwerk, keine Kauf-/Handels-/Remote-/Klickbefehle.
 local Players = game:GetService("Players")
@@ -143,7 +143,7 @@ local function button(parent,t,x,y,w,h,color)
     b.TextSize=13; b.Parent=parent; round(b); return b
 end
 local neutral=Color3.fromRGB(49,62,82)
-local title=text(panel,"LERN-KI 2.1 | OFFLINE",10,0,224,40,15); title.Active=true
+local title=text(panel,"LERN-KI 2.2 | OFFLINE",10,0,224,40,15); title.Active=true
 local mini=button(panel,"-",244,5,36,30,neutral)
 local body=Instance.new("Frame"); body.BackgroundTransparency=1; body.Size=UDim2.fromOffset(290,236); body.Position=UDim2.fromOffset(0,40); body.Parent=panel
 local safeLabel=text(body,"NUR BEWEGUNG | KEINE KAUFAKTIONEN",8,0,274,20,10); safeLabel.TextColor3=Color3.fromRGB(139,219,174)
@@ -188,7 +188,25 @@ connect(modeBtn.Activated,function() autoGoal=not autoGoal; modeBtn.Text=autoGoa
 local shopWords={"robux","gamepass","game pass","purchase","checkout","payment","buy","shop","store","kauf","zahlung","trade","handel","premium","donat","spende","marketplace"}
 local goalWords={"checkpoint","objective","quest","finish","goal","exit","stage","ziel","ausgang","aufgabe"}
 local dangerWords={"lava","killbrick","killpart","death","damage","hazard","spike","toxic","acid","abgrund"}
-local progressWords={"level","stage","checkpoint","xp","experience","quest","progress","score","punkte","wins"}
+local progressWords={"level","stage","checkpoint","xp","experience","quest","progress","score","punkte","wins","strength","power","muscle","energy","speed","distance","coins","cash","gems","kills","round","wave","laps","rebirth","blocks","ore","wood","fish","harvest","stamina","trophies"}
+-- Evidence-based hypotheses, not a language model. Unknown stays unknown.
+local types={
+    {id="training",label="Trainings-Simulator",goal="Staerke/Power steigern",terms={"strength","muscle","train","workout","gym","lift","punch","dumbbell","power","rebirth"},targets={"training","gym","workout","dumbbell","treadmill","exercise","practice","strength","lift"}},
+    {id="obby",label="Obby/Parkour",goal="Checkpoints erreichen",terms={"obby","parkour","checkpoint","obstacle","stage","finish"},targets={"checkpoint","stage","finish","exit","platform"}},
+    {id="race",label="Rennspiel",goal="Strecke absolvieren",terms={"race","racing","lap","finish line","speed","track"},targets={"checkpoint","finish","track","race start"}},
+    {id="survival",label="Survival/Wellen",goal="Gefahren meiden und ueberleben",terms={"survival","survive","wave","shelter","safe zone","hunger"},targets={"shelter","safezone","safe zone","exit"}},
+    {id="collect",label="Sammelspiel",goal="Ressourcen sammeln",terms={"collect","mining","mine","ore","harvest","fishing","fish","wood","resources"},targets={"resource","ore","mining","harvest","collect","fishing"}},
+    {id="quest",label="Quest/Adventure",goal="Aufgaben und Ziele finden",terms={"quest","objective","mission","task","chapter","adventure"},targets={"quest","objective","mission","checkpoint","exit"}},
+    {id="combat",label="Kampfspiel",goal="Kampfziel erkennen (kein Angriff)",terms={"combat","arena","enemy","boss","damage","kills","pvp","fight"},targets={"checkpoint","safezone","safe zone","practice"}},
+    {id="tycoon",label="Tycoon/Aufbau",goal="Basis und Ausbau erkennen",terms={"tycoon","factory","conveyor","dropper","income","base"},targets={"base","checkpoint","factory"}}
+}
+local profile=nil; local certainty=0; local uiEvidence={}; local lastWorldEvidence={}
+local function addEvidence(dst,t,w)
+    t=string.lower(tostring(t or "")):sub(1,180)
+    if t=="" then return end
+    if dst[t] then dst[t]=math.max(dst[t],w)
+    elseif count(dst)<240 then dst[t]=w end
+end
 local function matches(t,words)
     t=string.lower(t or "")
     for _,w in ipairs(words) do if string.find(t,w,1,true) then return true end end
@@ -238,7 +256,7 @@ end
 local lastUI=-math.huge; local uiShop=false; local uiHint=""; local uiModal=false
 local function inspectUI()
     if os.clock()-lastUI<1 then return uiShop,uiHint,uiModal end
-    lastUI=os.clock(); uiShop=false; uiHint=""; uiModal=false
+    lastUI=os.clock(); uiShop=false; uiHint=""; uiModal=false; uiEvidence={}
     local seen=0
     for _,o in ipairs(pg:GetDescendants()) do
         if seen>=1200 then break end
@@ -253,8 +271,9 @@ local function inspectUI()
                     if p:IsA("GuiObject") and matches(p.Name,{"dialog","modal","purchaseprompt","checkout","confirm"}) then uiModal=true; break end
                     p=p.Parent
                 end
-            elseif uiHint=="" and matches(o.Text,goalWords) then
-                uiHint=o.Text:sub(1,85)
+            else
+                addEvidence(uiEvidence,o.Text,2)
+                if uiHint=="" and matches(o.Text,goalWords) then uiHint=o.Text:sub(1,85) end
             end
         end
     end
@@ -270,6 +289,27 @@ local function progress()
         end
     end end
     return d
+end
+local function classify(values,world)
+    local scores={}
+    for _,kind in ipairs(types) do
+        local score=0; local unique=0
+        for _,term in ipairs(kind.terms) do
+            local best=0
+            for t,w in pairs(uiEvidence) do if matches(t,{term}) then best=math.max(best,w) end end
+            for t,w in pairs(world) do if matches(t,{term}) then best=math.max(best,w) end end
+            for k in pairs(values) do if matches(k,{term}) then best=math.max(best,4) end end
+            if best>0 then score=score+best; unique=unique+1 end
+        end
+        if unique>=2 then score=score+math.min(unique,4) end
+        scores[#scores+1]={kind=kind,score=score,unique=unique}
+    end
+    table.sort(scores,function(a,b) return a.score>b.score end)
+    local a,b=scores[1],scores[2]
+    if a.score>=5 and a.unique>=2 and a.score>b.score then
+        profile=a.kind; certainty=a.score-b.score
+        mem.facts["type_"..profile.id]=math.max(mem.facts["type_"..profile.id] or 0,a.score)
+    else profile=nil; certainty=0 end
 end
 local function progressReward(before,after)
     local r=0
@@ -299,24 +339,36 @@ end
 local function scan(c,r,rad)
     local op=OverlapParams.new(); op.FilterType=Enum.RaycastFilterType.Exclude; op.FilterDescendantsInstances={c}; op.MaxParts=350
     local shops,goals={},{}
+    local world={}; local safeParts={}
     local ok,parts=pcall(function() return WS:GetPartBoundsInRadius(r.Position,rad,op) end)
     if ok then for _,p in ipairs(parts) do
         if named(p,shopWords) then
             if #shops<80 then shops[#shops+1]=p.Position end
-        elseif #goals<30 and named(p,goalWords) and not named(p,dangerWords) then goals[#goals+1]=p.Position end
+        elseif not named(p,dangerWords) then
+            if #safeParts<350 then safeParts[#safeParts+1]=p end
+            local obj=p
+            for _=1,3 do if not obj or obj==WS then break end; addEvidence(world,obj.Name,1); obj=obj.Parent end
+        end
     end end
+    lastWorldEvidence=world; classify(progress(),world)
+    for _,p in ipairs(safeParts) do
+        if #goals<60 and (named(p,goalWords) or (profile and named(p,profile.targets))) then goals[#goals+1]=p.Position end
+    end
     -- Touch-based purchase zones can exist; do not intentionally approach recognized shop areas.
     local rp=rayParams(c); local opts={}; local seen={}; local from=cell(floorAt(r.Position,rp) or r.Position)
     local function add(p,isGoal)
         local f=floorAt(p,rp); if not f or nearShop(f,shops) then return end
-        local k=cell(f); if k==from or seen[k] then return end
-        seen[k]=true
+        local k=cell(f); if k==from then return end
+        if seen[k] then
+            if isGoal and not seen[k].goal then seen[k].goal=true; seen[k].score=seen[k].score+1.6 end
+            return
+        end
         local key=from..">"..k; local rec=mem.edges[key] or {q=0,n=0}
         local novelty=1/(1+(mem.cells[k] or 0))
         local dist=(f-r.Position).Magnitude
         local score=rec.q+2.2*novelty+1.1/math.sqrt(1+rec.n)-0.9*math.abs(dist-22)/math.max(22,rad)+(isGoal and 0.8 or 0)+math.random()*0.20
         if nearestShop(r.Position,shops)<13 then score=score+math.min(4,(nearestShop(f,shops)-nearestShop(r.Position,shops))/6) end
-        opts[#opts+1]={pos=f,key=key,score=score,goal=isGoal}
+        local option={pos=f,key=key,score=score,goal=isGoal}; opts[#opts+1]=option; seen[k]=option
     end
     -- 16 directions, three distances: 48 sample points, plus named objectives.
     for _,d in ipairs({12,22,36,math.max(40,rad/2),rad}) do
@@ -415,6 +467,8 @@ local function loop(g)
             say("Scan: "..ranges[ri].." Studs ...")
             local opts,shops,goals,rp=scan(c,r,ranges[ri])
             if not live(g) then return end
+            local label=profile and (profile.label.." | "..profile.goal) or "Spieltyp unklar: beobachte und teste Wege"
+            hint.Text=label..(shop and "\nShop ignoriert" or "")
             local chosen,pts
             local tries=math.min(8,#opts)
             local why="Keine sicheren Ziele"
@@ -441,7 +495,15 @@ local function loop(g)
                     local reward=success and (new and 3 or 1) or (partial and 0.5 or (result=="death" and -6 or -3))
                     say(string.format("%s | %.1f Studs",success and "Ziel erreicht" or (partial and "Teilweg" or result),moved))
                     if h.Health<hp then reward=reward-2 end
-                    reward=reward+progressReward(before,progress())
+                    local after=progress(); local gain=progressReward(before,after)
+                    reward=reward+gain
+                    if gain>0 and profile then
+                        local k="gain_"..profile.id
+                        mem.facts[k]=math.min(100000,(mem.facts[k] or 0)+gain)
+                        say("Fortschritt beobachtet | "..profile.label)
+                    elseif profile and profile.id=="training" and gain==0 and moved>=5 then
+                        say("Training erkannt | Bewegung allein ohne Fortschritt")
+                    end
                     mark(floorAt(p0,rp) or p0); if r.Parent then mark(floorAt(r.Position,rp) or r.Position) end
                     learn(chosen,reward,success)
                 end
