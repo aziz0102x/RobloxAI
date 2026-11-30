@@ -1,4 +1,4 @@
--- Inxv Hub v2.3 | Mobile-first module launcher
+-- Inxv Hub v2.4 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2 . 3",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2 . 4",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -312,6 +312,7 @@ local titan={
         local controls=nil
         local controlLocked=false
         local trainingSpot=nil
+        local trainingReport=""
         local route={}
         local activePath=nil
         local function character()
@@ -378,9 +379,109 @@ local titan={
             end
             return true
         end
+        -- Read-only discovery of streamed training labels and their local zone metadata.
+        -- Unknown entitlement is never treated as free. No prompts or purchases.
+        local function multiplier(t)
+            t=string.lower(tostring(t or "")):gsub("×","x"):gsub(",",".")
+            if not (t:find("kraft",1,true) or t:find("power",1,true) or t:find("strength",1,true) or t:find("training",1,true)) then return nil end
+            local raw=t:match("x%s*(%d+%.?%d*)") or t:match("(%d+%.?%d*)%s*x")
+            local v=tonumber(raw)
+            if v and v>0 and v<=1e9 then return v end
+        end
+        local paidTerms={"robux","gamepass","game pass","premium","purchase","paid","buy","kaufen","kauf","shop","vip","golden","goldene","goldentasche","locked","gesperrt","unlock","freischalten","skip"}
+        local function includes(t,terms)
+            t=string.lower(tostring(t or ""))
+            for _,word in ipairs(terms) do if t:find(word,1,true) then return true end end
+            return false
+        end
+        local function zoneState(node)
+            local free,paid=false,false
+            local obj=node
+            -- Local context only: avoid inheriting a different platform's access flags.
+            for depth=1,3 do
+                if not obj or obj==WS then break end
+                if includes(obj.Name,paidTerms) then paid=true end
+                for k,v in pairs(obj:GetAttributes()) do
+                    local key=normalize(k)
+                    if (key=="free" or key=="isfree") and v==true then free=true end
+                    if key=="cost" or key=="price" or key=="robuxprice" or key=="robuxcost" then
+                        if type(v)=="number" then
+                            if v>0 then paid=true elseif v==0 and (key=="cost" or key=="price") then free=true end
+                        end
+                    end
+                    if (key=="requiresgamepass" or key=="paid" or key=="locked" or key=="islocked" or key=="premiumonly" or key=="viponly") and v==true then paid=true end
+                    if (key=="gamepassid" or key=="productid" or key=="requiredgamepass") and type(v)=="number" and v>0 then paid=true end
+                end
+                local checked=0
+                for _,ch in ipairs(obj:GetChildren()) do
+                    checked=checked+1; if checked>60 then break end
+                    if ch:IsA("TextLabel") or ch:IsA("TextButton") then
+                        local t=string.lower(ch.Text)
+                        if includes(t,paidTerms) or t:find("",1,true) then paid=true end
+                        if t=="free" or t=="kostenlos" or t=="gratis" then free=true end
+                    end
+                end
+                obj=obj.Parent
+            end
+            return free and not paid,paid
+        end
+        local function worldAnchor(obj)
+            local g=obj:FindFirstAncestorWhichIsA("BillboardGui") or obj:FindFirstAncestorWhichIsA("SurfaceGui")
+            if not g or not g.Enabled then return nil end
+            local a=g.Adornee or g.Parent
+            if a and a:IsA("Attachment") then return a.WorldPosition,a.Parent end
+            if a and a:IsA("BasePart") then return a.Position,a end
+            return nil
+        end
+        local function discoverTraining()
+            local c,h,r=character()
+            if not c then return {},0,0 end
+            local candidates={}; local checked=0
+            local all=WS:GetDescendants()
+            local rp=RaycastParams.new(); rp.FilterType=Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances={c}; rp.RespectCanCollide=true
+            for _,o in ipairs(all) do
+                checked=checked+1
+                if checked%600==0 then task.wait() end
+                if not alive then return {},0,0 end
+                if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
+                    local mult=multiplier(o.Text)
+                    if mult then
+                        local pos,anchor=worldAnchor(o)
+                        if pos and anchor and (pos-r.Position).Magnitude<=500 then
+                            local free,paid=zoneState(o)
+                            local af,ap=zoneState(anchor)
+                            paid=paid or ap; free=(free or af) and not paid
+                            -- Gold training is conservatively excluded even if a name is translated.
+                            if mult>=50 then paid=true; free=false end
+                            local ground=WS:Raycast(pos+Vector3.new(0,2,0),Vector3.new(0,-45,0),rp)
+                            local target=nil
+                            if ground and ground.Material~=Enum.Material.Water then
+                                local gf,gp=zoneState(ground.Instance)
+                                if gp then paid=true; free=false end
+                                target=ground.Position+Vector3.new(0,math.clamp(h.HipHeight+r.Size.Y/2,2,6),0)
+                            end
+                            local duplicate=false
+                            for _,q in ipairs(candidates) do
+                                if q.mult==mult and (q.anchor-pos).Magnitude<8 then
+                                    q.paid=q.paid or paid; q.free=(q.free or free) and not q.paid
+                                    duplicate=true; break
+                                end
+                            end
+                            if not duplicate and #candidates<80 then candidates[#candidates+1]={anchor=pos,pos=target,mult=mult,free=free,paid=paid} end
+                        end
+                    end
+                end
+            end
+            table.sort(candidates,function(a,b) return a.mult>b.mult end)
+            local safeCount=0; local unknown=0
+            for _,q in ipairs(candidates) do
+                if q.free and q.pos and not q.paid then safeCount=safeCount+1
+                elseif not q.paid then unknown=unknown+1 end
+            end
+            return candidates,safeCount,unknown
+        end
         local function beginFarm(mode)
             stopFarm()
-            if mode=="power" and not trainingSpot then message("Erst kostenlosen Trainingsplatz merken."); return end
             if mode=="wins" and #route==0 then message("Erst Wandroute markieren."); return end
             farmMode=mode
             local token=farmToken
@@ -388,12 +489,43 @@ local titan={
                 local ok,err=pcall(function()
                     acquire()
                     if mode=="power" then
-                        message("Laufe zum gelernten Trainingsplatz ...")
-                        local reached,why=walk(trainingSpot,token)
-                        if not reached then message(why); return end
+                        message("Scanne Trainingsplätze ...")
+                        local candidates,safeCount,unknown=discoverTraining()
+                        if not alive or token~=farmToken then return end
+                        trainingReport=string.format("%d erkannt | %d frei | %d unklar",#candidates,safeCount,unknown)
+                        message(trainingReport)
+                        local selected=nil
+                        for _,q in ipairs(candidates) do
+                            if q.free and not q.paid and q.pos then
+                                if not alive or token~=farmToken or modal() then return end
+                                message("Prüfe freien Platz x"..tostring(q.mult))
+                                acquire()
+                                local reached=walk(q.pos,token)
+                                halt()
+                                if reached then
+                                    local b=localValues().power
+                                    task.wait(4)
+                                    if not alive or token~=farmToken then return end
+                                    local a=localValues().power
+                                    if b and a and a>b and not modal() then
+                                        selected=q; trainingSpot=q.pos
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        if not selected then
+                            if not trainingSpot then message(trainingReport.." | Kein bestätigter Platz"); return end
+                            message("Auto-Suche ohne Treffer | nutze manuell geprüften Platz")
+                            acquire()
+                            local reached,why=walk(trainingSpot,token)
+                            halt()
+                            if not reached then message(why); return end
+                        end
                         halt()
                         local before=localValues().power
-                        message("Trainiere am Lernpunkt ...")
+                        local chosenName=selected and ("x"..tostring(selected.mult)) or "manueller Platz"
+                        message("Training "..chosenName)
                         while alive and token==farmToken do
                             task.wait(3)
                             if not alive or token~=farmToken then return end
@@ -406,7 +538,7 @@ local titan={
                                 if not yes then message(reason); return end
                             end
                             local now=localValues().power
-                            if before and now then message("Training | Δ "..format(now-before)) end
+                            if before and now then message("Training "..chosenName.." | Δ "..format(now-before)) end
                         end
                     else
                         local before=localValues().wins
@@ -435,15 +567,32 @@ local titan={
         for _,o in ipairs(body:GetChildren()) do monitorChildren[#monitorChildren+1]=o end
         local farm=make("Frame",body,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false})
         label(farm,"TITAN COMMAND / ROUTEN-LERNMODUS",9,0,420,20,10,C.green,Enum.Font.GothamBold)
-        local pointsLabel=label(farm,"Training: — | Wandpunkte: 0",9,25,420,24,14,C.white,Enum.Font.GothamBold)
-        farmStatus=label(farm,"Kostenlose Positionen zuerst selbst prüfen.",9,53,420,24,12,C.muted)
+        local pointsLabel=label(farm,"Auto-Scan bereit | Wandpunkte: 0",9,25,420,24,14,C.white,Enum.Font.GothamBold)
+        farmStatus=label(farm,"Auto Power sucht kostenlose Plätze.",9,53,420,24,12,C.muted)
         local function updatePoints()
             pointsLabel.Text="Training: "..(trainingSpot and "gemerkt" or "—").." | Wandpunkte: "..#route
         end
-        ctx.button(farm,"Trainingsplatz merken",8,83,208,34,function()
+        ctx.button(farm,"Plätze scannen",8,83,208,34,function()
             if farmMode then return end
-            local _,_,r=character()
-            if r then trainingSpot=r.Position; updatePoints(); message("Trainingsplatz gemerkt (Sitzung).") end
+            stopFarm()
+            local token=farmToken
+            farmMode="scan"
+            farmWorker=task.spawn(function()
+                local ok,err=pcall(function()
+                    message("Scanne Trainingsplätze ...")
+                    local candidates,n,unknown=discoverTraining()
+                    if not alive or token~=farmToken then return end
+                    trainingReport=string.format("%d erkannt | %d frei | %d unklar",#candidates,n,unknown)
+                    pointsLabel.Text=trainingReport
+                    local best="—"
+                    for _,q in ipairs(candidates) do if q.free and q.pos and not q.paid then best="x"..tostring(q.mult); break end end
+                    message("Bester bestätigter Platz: "..best)
+                end)
+                if token==farmToken then
+                    farmMode=nil; farmWorker=nil
+                    if not ok then message("Scan: "..tostring(err):sub(1,70)) end
+                end
+            end)
         end,pageConnections,C.card)
         ctx.button(farm,"Wandpunkt hinzufügen",228,83,208,34,function()
             if farmMode then return end
@@ -550,7 +699,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 3"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 4"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
