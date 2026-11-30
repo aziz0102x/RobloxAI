@@ -1,4 +1,4 @@
--- Inxv Hub v4.0 | Mobile-first module launcher
+-- Inxv Hub v4.1 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 4 . 0",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 4 . 1",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -792,10 +792,11 @@ local titan={
         scanBtn.TextSize=11
         local bagTesting=false
         local bagBtn
-        bagBtn=ctx.button(body,"Bag-Test",222,210,107,33,function()
+        local bagResult=nil
+        bagBtn=ctx.button(body,"Remote-Test",222,210,107,33,function()
             if bagTesting then return end
             if clickEnabled or rebirthEnabled or farmMode or modal() then
-                state.Text="Bag-Test: erst alle Farm-Modi ausschalten."
+                state.Text="Remote-Test: erst alle Farm-Modi ausschalten."
                 return
             end
             bagTesting=true
@@ -805,94 +806,41 @@ local titan={
                 return alive and not dead and token==farmToken and not clickEnabled and not rebirthEnabled and not farmMode and not modal()
             end
             local function result(t)
-                print("[Inxv] Bag-Test: "..t)
+                print("[Inxv] Remote-Bag-Test: "..t)
+                bagResult=t
                 if alive and state.Parent then state.Text=t end
-                if alive and bagBtn.Parent then bagBtn.Text="Bag-Test" end
+                if alive and bagBtn.Parent then bagBtn.Text="Remote-Test" end
                 bagTesting=false
             end
             task.spawn(function()
                 local ok,err=pcall(function()
-                    local candidates=discoverTraining()
-                    if not active() then result("Bag-Test abgebrochen."); return end
-                    local c,h,r=character()
-                    if not r then result("Kein Charakter."); return end
-                    local function bagRange(model,humanoid,root)
-                        local extent=math.max(root.Size.X,root.Size.Z)*0.5
-                        local ok,size=pcall(function() return model:GetExtentsSize() end)
-                        if ok then extent=math.max(extent,math.max(size.X,size.Z)*0.5) end
-                        -- Account for large characters and the normal hit animation's stand-off.
-                        return math.clamp(math.max(14,extent+10,humanoid.HipHeight*0.5+14),14,65)
-                    end
-                    local range=bagRange(c,h,r)
-                    print(string.format("[Inxv] Bag-Test: dynamischer Suchradius %.1f Studs",range))
-                    local function distance(q,root)
-                        local function horizontal(p)
-                            local d=root.Position-p
-                            -- World labels and scaled titan roots can be far apart vertically.
-                            -- Measure lateral approach independently; server still validates training.
-                            return Vector2.new(d.X,d.Z).Magnitude
-                        end
-                        return math.min(horizontal(q.anchor),q.pos and horizontal(q.pos) or math.huge)
-                    end
-                    print("[Inxv] Bag-Test: "..#candidates.." Kandidaten insgesamt | Rebirths: "..tostring(localValues().rebirth))
-                    for i,q in ipairs(candidates) do
-                        if i<=30 then
-                            print(string.format("[Inxv] Scan x%s | horizontal %.1f | Hoehe %.1f | %s",tostring(q.mult),distance(q,r),math.abs(r.Position.Y-q.anchor.Y),q.paid and "ausgeschlossen" or q.free and "entsperrt" or q.required and "Rebirths fehlen/unklar" or "unklar"))
-                        end
-                    end
-                    local selected
-                    for _,q in ipairs(candidates) do
-                        local dist=distance(q,r)
-                        if dist<=range then
-                            print(string.format("[Inxv] Sack x%s | %.1f Studs | %s",tostring(q.mult),dist,q.paid and "ausgeschlossen" or q.free and "entsperrt" or "nicht bestätigt"))
-                        end
-                        if q.free and not q.paid and dist<=range then
-                            if not selected or dist<distance(selected,r) then selected=q end
-                        end
-                    end
-                    if not selected then
-                        if #candidates==0 then
-                            local count=0
-                            for _,root in ipairs({WS,pg}) do
-                                for _,o in ipairs(root:GetDescendants()) do
-                                    if (o:IsA("TextLabel") or o:IsA("TextButton")) and not o:IsDescendantOf(gui) then
-                                        local t=trainingText(o)
-                                        if multiplier(t) or multiplier(o.Text) or unlockedText(t) then
-                                            count=count+1
-                                            if count<=20 then print("[Inxv] Label: "..t.." | "..o:GetFullName().." | Anchor: "..tostring(worldAnchor(o))) end
-                                        end
-                                    end
-                                end
-                            end
-                            print("[Inxv] Relevante Labels: "..count)
-                        end
-                        result("Bag-Test: kein entsperrter Sack in Reichweite. Scan-Log prüfen."); return
-                    end
+                    local c=character()
+                    if not c then result("Kein Charakter."); return end
                     local rs=game:GetService("ReplicatedStorage")
                     local folder=rs:FindFirstChild("Remotes")
                     local event=folder and folder:FindFirstChild("BagClick")
                     if not event or not event:IsA("RemoteEvent") then result("BagClick nicht gefunden."); return end
                     local before=localValues().power
                     if before==nil then result("Power nicht lesbar."); return end
-                    task.wait(1)
-                    local cc,hh,rr=character()
-                    if not active() or not rr or cc~=c or distance(selected,rr)>bagRange(cc,hh,rr) then result("Bag-Test abgebrochen."); return end
-                    if localValues().power~=before then result("Power steigt bereits. Kein eindeutiger Test möglich."); return end
+                    task.wait(1.5)
+                    if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
+                    if localValues().power~=before then result("Power steigt bereits. Test am Spawn wiederholen."); return end
+                    print("[Inxv] Remote-Bag-Test: einmaliger BagClick ohne Argumente")
                     local fired=pcall(function() event:FireServer() end)
                     if not fired then result("BagClick-Aufruf fehlgeschlagen."); return end
-                    local deadline=os.clock()+2
+                    local deadline=os.clock()+3
                     repeat
                         task.wait(0.2)
-                        if not active() then result("Bag-Test abgebrochen."); return end
+                        if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
                         local now=localValues().power
                         if now and now>before then
-                            result("BagClick x"..selected.mult..": +"..format(now-before).." Power")
+                            result("BagClick: +"..format(now-before).." Power")
                             return
                         end
                     until os.clock()>=deadline
-                    result("BagClick: kein bestätigter Power-Zuwachs.")
+                    result("BagClick: kein Power-Zuwachs bestätigt.")
                 end)
-                if not ok then result("Bag-Test Fehler: "..tostring(err):sub(1,70)) end
+                if not ok then result("Remote-Test Fehler: "..tostring(err):sub(1,70)) end
             end)
         end,pageConnections,C.card)
         bagBtn.TextSize=11
@@ -1331,7 +1279,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 0"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 1"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
