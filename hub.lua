@@ -1,4 +1,4 @@
--- Inxv Hub v4.3 | Mobile-first module launcher
+-- Inxv Hub v4.4 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 4 . 3",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 4 . 4",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -151,7 +151,7 @@ watchCamera()
 local drag,origin,startPos
 bind(head.InputBegan,function(i)
     if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
-    if i.Position.X>head.AbsolutePosition.X+head.AbsoluteSize.X-96*scale.Scale then return end
+    if i.Position.X>head.AbsolutePosition.X+head.AbsoluteSize.X-184*scale.Scale then return end
     drag=i; origin=i.Position
     startPos=shell.AbsolutePosition-safe.AbsolutePosition+shell.AbsoluteSize/2
 end)
@@ -171,6 +171,30 @@ local function toggleMin()
     fit()
     tw(shell,0.28,{Size=UDim2.fromOffset(470,minimized and 68 or 340),Position=minimized and UDim2.fromScale(0.5,0.16) or UDim2.fromScale(0.5,0.5)})
 end
+local consoleBtn
+local consoleOpening=false
+consoleBtn=button(head,"Console",292,17,66,34,function()
+    if consoleOpening or dead then return end
+    consoleOpening=true
+    task.spawn(function()
+        local starter=game:GetService("StarterGui")
+        local opened=false
+        for _=1,5 do
+            if dead then break end
+            local ok=pcall(function() starter:SetCore("DevConsoleVisible",true) end)
+            if ok then opened=true; break end
+            task.wait(0.2)
+        end
+        if not opened and not dead then
+            consoleBtn.Text="/console"
+            warn("[Inxv] Developer console unavailable; use /console in chat.")
+            task.wait(2)
+            if not dead and consoleBtn.Parent then consoleBtn.Text="Console" end
+        end
+        consoleOpening=false
+    end)
+end,rootConnections,C.card)
+consoleBtn.TextSize=11
 minBtn=button(head,"−",365,17,38,34,toggleMin,rootConnections,C.card)
 closeBtn=button(head,"×",410,17,44,34,function() unloadHub(false) end,rootConnections,Color3.fromRGB(49,32,30),C.red)
 local function clearPage()
@@ -1328,7 +1352,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 3"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 4"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
