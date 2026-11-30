@@ -1,4 +1,4 @@
--- Inxv Hub v3.8 | Mobile-first module launcher
+-- Inxv Hub v3.9 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 8",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 9",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -819,7 +819,8 @@ local titan={
                     local function distance(q,root)
                         local function horizontal(p)
                             local d=root.Position-p
-                            if math.abs(d.Y)>18 then return math.huge end
+                            -- World labels and scaled titan roots can be far apart vertically.
+                            -- Measure lateral approach independently; server still validates training.
                             return Vector2.new(d.X,d.Z).Magnitude
                         end
                         return math.min(horizontal(q.anchor),q.pos and horizontal(q.pos) or math.huge)
@@ -827,7 +828,7 @@ local titan={
                     print("[Inxv] Bag-Test: "..#candidates.." Kandidaten insgesamt | Rebirths: "..tostring(localValues().rebirth))
                     for i,q in ipairs(candidates) do
                         if i<=30 then
-                            print(string.format("[Inxv] Scan x%s | 3D %.1f | horizontal %.1f | %s",tostring(q.mult),(r.Position-q.anchor).Magnitude,distance(q,r),q.paid and "ausgeschlossen" or q.free and "entsperrt" or "unklar"))
+                            print(string.format("[Inxv] Scan x%s | horizontal %.1f | Hoehe %.1f | %s",tostring(q.mult),distance(q,r),math.abs(r.Position.Y-q.anchor.Y),q.paid and "ausgeschlossen" or q.free and "entsperrt" or q.required and "Rebirths fehlen/unklar" or "unklar"))
                         end
                     end
                     local selected
@@ -1321,7 +1322,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 8"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 9"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
