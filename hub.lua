@@ -1,4 +1,4 @@
--- Inxv Hub v5.8 | Mobile-first module launcher
+-- Inxv Hub v5.9 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 8   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 5 . 9   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -1209,25 +1209,43 @@ local titan={
         end)
         -- Use ordinary combat input only; no unverified combat remotes or damage values.
         -- PvE targets only. Never select another player's character.
-        local function pveEnemy(model)
-            if not model or not model:IsA("Model") or Players:GetPlayerFromCharacter(model) then return false end
+        local function activePveWave()
+            local wave=false
+            local count=nil
+            for _,o in ipairs(pg:GetDescendants()) do
+                if not o:IsDescendantOf(gui) and (o:IsA("TextLabel") or o:IsA("TextButton")) and visible(o) then
+                    local t=string.lower(uiText(o))
+                    if t:match("wave%s*%d+%s*/%s*%d+") or t:match("welle%s*%d+%s*/%s*%d+") then wave=true end
+                    local n=t:match("(%d+)%s*enemies") or t:match("(%d+)%s*enemy") or t:match("(%d+)%s*gegner") or t:match("enemies%s*:%s*(%d+)") or t:match("gegner%s*:%s*(%d+)")
+                    if n then count=tonumber(n) end
+                end
+            end
+            return wave and (count==nil or count>0),count
+        end
+        local function pveEnemy(model,wave)
+            if not model or not model:IsA("Model") or not model:IsDescendantOf(WS) or Players:GetPlayerFromCharacter(model) then return false end
             local h=model:FindFirstChildOfClass("Humanoid")
             local root=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
             if not h or h.Health<=0 or not root or not root:IsA("BasePart") or model:FindFirstChildOfClass("ForceField") then return false end
             if model:GetAttribute("Friendly")==true or model:GetAttribute("IsFriendly")==true then return false end
             if model:GetAttribute("Hostile")==true or model:GetAttribute("IsEnemy")==true or model:GetAttribute("IsMob")==true then return true,h,root end
             local node=model.Parent
+            local enemyFolder=false
             while node and node~=WS do
                 if node:IsA("Model") and Players:GetPlayerFromCharacter(node) then return false end
                 local n=normalize(node.Name)
+                if blocked(node.Name) or n=="friendly" or n=="allies" or n=="vendors" or n=="questnpcs" or n=="pets" then return false end
                 if n=="enemies" or n=="mobs" or n=="bosses" or n=="monsters" or n=="pveenemies" or n=="enemytitans" or n=="hostiles" or n=="pve" or n=="pvearea" or n=="pvezone" then
-                    return true,h,root
+                    enemyFolder=true
                 end
                 node=node.Parent
             end
+            if enemyFolder then return true,h,root end
+            -- Observed candidate: Scout. Only allow this exact NPC name during a visible PvE wave.
+            if wave and normalize(model.Name)=="scout" then return true,h,root end
             return false
         end
-        local function auraTargets(c,r)
+        local function auraTargets(c,r,wave)
             local targets={}
             local seen={}
             local scanned,nearby=0,{}
@@ -1237,18 +1255,20 @@ local titan={
                     local model=o.Parent
                     if model~=c and not seen[model] then
                         seen[model]=true
-                        local enemy,h,root=pveEnemy(model)
+                        local enemy,h,root=pveEnemy(model,wave)
                         if model and model:IsA("Model") and not Players:GetPlayerFromCharacter(model) then
                             local part=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
                             if part and part:IsA("BasePart") then
-                                local distance=(part.Position-r.Position).Magnitude
+                                local delta=part.Position-r.Position
+                                local distance=Vector2.new(delta.X,delta.Z).Magnitude
                                 if distance<=250 then
-                                    nearby[#nearby+1]={name=model.Name,distance=distance,accepted=enemy==true}
+                                    nearby[#nearby+1]={name=model:GetFullName(),distance=distance,accepted=enemy==true}
                                 end
                             end
                         end
                         if enemy then
-                            local d=(root.Position-r.Position).Magnitude
+                            local delta=root.Position-r.Position
+                            local d=Vector2.new(delta.X,delta.Z).Magnitude
                             if d<=250 then targets[#targets+1]={model=model,humanoid=h,root=root,distance=d} end
                         end
                     end
@@ -1327,8 +1347,9 @@ local titan={
                         if c:FindFirstChildOfClass("ForceField") then notice("Pausiert: Spawn-Schutz."); return end
                         local bag=player:GetAttribute("TrainingBag")
                         if bag~=nil and bag~=false and bag~="" then notice("Pausiert: Sandsack-Training."); return end
+                        local wave,enemyCount=activePveWave()
                         if target then
-                            local enemy,eh,er=pveEnemy(target.model)
+                            local enemy,eh,er=pveEnemy(target.model,wave)
                             if not enemy then
                                 if target.humanoid.Health<=0 then print("[Inxv] PvE: Gegner besiegt.") end
                                 target=nil; movedTo=nil; lastHealth=nil; lastScan=0
@@ -1337,12 +1358,12 @@ local titan={
                         if not target then
                             if os.clock()-lastScan<2 then return end
                             lastScan=os.clock()
-                            local targets,scanned,nearby=auraTargets(c,r)
+                            local targets,scanned,nearby=auraTargets(c,r,wave)
                             if not auraEnabled or not alive or character()~=c then return end
                             target=targets[1]
                             if not target then
                                 if os.clock()>=nextNotice then
-                                    print("[Inxv] PvE Diagnose: Humanoids "..scanned.." | NPC-Kandidaten in 250 Studs "..#nearby.." | bestätigt "..#targets)
+                                    print("[Inxv] PvE Diagnose: Wave "..tostring(wave).." | Feinde "..tostring(enemyCount).." | Humanoids "..scanned.." | NPC-Kandidaten in 250 Studs "..#nearby.." | bestätigt "..#targets)
                                     for i=1,math.min(#nearby,5) do
                                         local q=nearby[i]
                                         print(string.format("[Inxv] PvE Kandidat: %s | %.1f Studs | %s",q.name,q.distance,q.accepted and "bestätigt" or "nicht bestätigt"))
@@ -1446,13 +1467,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 8   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 5 . 9   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 8   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 9   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
