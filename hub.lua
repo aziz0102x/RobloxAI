@@ -1,4 +1,4 @@
--- Inxv Hub v5.6 | Mobile-first module launcher
+-- Inxv Hub v5.7 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 6   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 5 . 7   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -712,7 +712,7 @@ local titan={
         rebirthBtn.TextSize=11
         auraBtn=ctx.button(main,"KILLAURA: AUS",298,130,138,36,function()
             setAura(not auraEnabled)
-            message(auraEnabled and "KillAura: 250 Studs | mehrere Ziele." or "KillAura aus.")
+            message(auraEnabled and "PvE-Aura: Gegner suchen. Hub minimieren." or "KillAura aus.")
         end,pageConnections,C.card)
         auraBtn.TextSize=11
         speedBtn=ctx.button(main,"SPEED x3: AUS",8,172,208,36,function()
@@ -1208,35 +1208,59 @@ local titan={
             end
         end)
         -- Use ordinary combat input only; no unverified combat remotes or damage values.
+        -- PvE targets only. Never select another player's character.
+        local function pveEnemy(model)
+            if not model or not model:IsA("Model") or Players:GetPlayerFromCharacter(model) then return false end
+            local h=model:FindFirstChildOfClass("Humanoid")
+            local root=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+            if not h or h.Health<=0 or not root or not root:IsA("BasePart") or model:FindFirstChildOfClass("ForceField") then return false end
+            if model:GetAttribute("Friendly")==true or model:GetAttribute("IsFriendly")==true then return false end
+            if model:GetAttribute("Hostile")==true or model:GetAttribute("IsEnemy")==true or model:GetAttribute("IsMob")==true then return true,h,root end
+            local node=model.Parent
+            while node and node~=WS do
+                if node:IsA("Model") and Players:GetPlayerFromCharacter(node) then return false end
+                local n=normalize(node.Name)
+                if n=="enemies" or n=="mobs" or n=="bosses" or n=="monsters" or n=="pveenemies" or n=="enemytitans" or n=="hostiles" or n=="pve" or n=="pvearea" or n=="pvezone" then
+                    return true,h,root
+                end
+                node=node.Parent
+            end
+            return false
+        end
         local function auraTargets(c,r)
-            local cam=WS.CurrentCamera
             local targets={}
-            if not cam then return targets end
-            local radius=250
-            local ray=RaycastParams.new()
-            ray.FilterType=Enum.RaycastFilterType.Exclude
-            ray.FilterDescendantsInstances={c}
-            for _,other in ipairs(Players:GetPlayers()) do
-                if other~=player and (player.Neutral or other.Neutral or player.Team~=other.Team) then
-                    local oc=other.Character
-                    local oh=oc and oc:FindFirstChildOfClass("Humanoid")
-                    local root=oc and oc:FindFirstChild("HumanoidRootPart")
-                    if root and oh and oh.Health>0 and not oc:FindFirstChildOfClass("ForceField") then
-                        local d=(root.Position-r.Position).Magnitude
-                        if d<=radius then
-                            local aim=oc:FindFirstChild("Head") or root
-                            local p,onScreen=cam:WorldToScreenPoint(aim.Position)
-                            if onScreen and p.Z>0 then
-                                local hit=WS:Raycast(cam.CFrame.Position,aim.Position-cam.CFrame.Position,ray)
-                                if not hit or hit.Instance:IsDescendantOf(oc) then
-                                    targets[#targets+1]={player=other,point=Vector2.new(p.X,p.Y),distance=d}
-                                end
-                            end
+            local seen={}
+            for _,o in ipairs(WS:GetDescendants()) do
+                if o:IsA("Humanoid") and o.Health>0 then
+                    local model=o.Parent
+                    if model~=c and not seen[model] then
+                        seen[model]=true
+                        local enemy,h,root=pveEnemy(model)
+                        if enemy then
+                            local d=(root.Position-r.Position).Magnitude
+                            if d<=250 then targets[#targets+1]={model=model,humanoid=h,root=root,distance=d} end
                         end
                     end
                 end
             end
+            table.sort(targets,function(a,b) return a.distance<b.distance end)
             return targets
+        end
+        local function enemyStandPoint(c,r,entry)
+            local er=entry.root
+            local v=Vector3.new(r.Position.X-er.Position.X,0,r.Position.Z-er.Position.Z)
+            if v.Magnitude<0.1 then v=Vector3.new(0,0,1) end
+            local gap=math.clamp((math.max(r.Size.X,r.Size.Z)+math.max(er.Size.X,er.Size.Z))*0.5+2,6,40)
+            local p=er.Position+v.Unit*gap
+            local ray=RaycastParams.new()
+            ray.FilterType=Enum.RaycastFilterType.Exclude
+            ray.FilterDescendantsInstances={c,entry.model}
+            ray.RespectCanCollide=true
+            local floor=WS:Raycast(p+Vector3.new(0,60,0),Vector3.new(0,-150,0),ray)
+            local myFloor=WS:Raycast(r.Position,Vector3.new(0,-150,0),ray)
+            if not floor or floor.Material==Enum.Material.Water or not myFloor then return nil end
+            local height=math.clamp(r.Position.Y-myFloor.Position.Y,r.Size.Y*0.5,100)
+            return Vector3.new(p.X,floor.Position.Y+height,p.Z),gap
         end
         local function auraTap(p)
             if not p then return false,"Keine Zielposition" end
@@ -1267,60 +1291,105 @@ local titan={
             return sent,sent and "Klick gesendet" or "Klick fehlgeschlagen"
         end
         local auraWorker=task.spawn(function()
-            local nextNotice=0
-            local lastAttempt={}
+            local target,lastHealth,lastDamage=nil,nil,0
+            local lastScan,nextNotice,lastMove=0,0,0
+            local movedTo=nil
+            local function notice(t)
+                if os.clock()>=nextNotice then
+                    message("PvE: "..t)
+                    print("[Inxv] PvE: "..t)
+                    nextNotice=os.clock()+3
+                end
+            end
             while alive and not dead do
                 task.wait(0.25)
                 if not alive or dead then break end
-                if auraEnabled and not rebirthBusy and not modal() and not UIS:GetFocusedTextBox() then
+                if not auraEnabled then
+                    target=nil; movedTo=nil; lastHealth=nil; lastScan=0; lastMove=0
+                elseif not rebirthBusy and not modal() and not UIS:GetFocusedTextBox() and not farmMode then
                     local ok,err=pcall(function()
                         local c,h,r=character()
                         if not c or c:FindFirstChildOfClass("ForceField") or player:GetAttribute("TrainingBag") then return end
-                        local targets=auraTargets(c,r)
-                        if #targets==0 then
-                            if os.clock()>=nextNotice then
-                                print("[Inxv] KillAura: keine sichtbaren Ziele innerhalb 250 Studs.")
-                                nextNotice=os.clock()+3
+                        if target then
+                            local enemy,eh,er=pveEnemy(target.model)
+                            if not enemy then
+                                if target.humanoid.Health<=0 then print("[Inxv] PvE: Gegner besiegt.") end
+                                target=nil; movedTo=nil; lastHealth=nil; lastScan=0
+                            else target.humanoid=eh; target.root=er end
+                        end
+                        if not target then
+                            if os.clock()-lastScan<2 then return end
+                            lastScan=os.clock()
+                            local targets=auraTargets(c,r)
+                            if not auraEnabled or not alive or character()~=c then return end
+                            target=targets[1]
+                            if not target then notice("Keine bestätigten PvE-NPCs in 250 Studs."); return end
+                            lastHealth=target.humanoid.Health
+                            lastDamage=os.clock()
+                            movedTo=nil
+                            print("[Inxv] PvE Ziel: "..target.model:GetFullName())
+                        end
+                        local er=target.root
+                        local destination,gap=enemyStandPoint(c,r,target)
+                        if not destination then notice("Kein sicherer Boden am Ziel."); return end
+                        local lateral=Vector2.new(r.Position.X-er.Position.X,r.Position.Z-er.Position.Z).Magnitude
+                        if lateral>gap+8 or not movedTo then
+                            if os.clock()-lastMove<1.5 then return end
+                            lastMove=os.clock()
+                            if movedTo and (er.Position-movedTo).Magnitude<12 then
+                                setAura(false)
+                                message("PvE: Teleport nicht bestätigt. Aura aus.")
+                                warn("[Inxv] PvE: Position korrigiert oder Bewegung fehlgeschlagen.")
+                                return
                             end
+                            local face=Vector3.new(er.Position.X,destination.Y,er.Position.Z)
+                            local desired=CFrame.lookAt(destination,face)
+                            c:PivotTo(desired*r.CFrame:Inverse()*c:GetPivot())
+                            movedTo=er.Position
+                            lastDamage=os.clock()
+                            notice("Zum Gegner: "..target.model.Name)
                             return
                         end
-                        table.sort(targets,function(a,b)
-                            local aa=lastAttempt[a.player.UserId] or -math.huge
-                            local bb=lastAttempt[b.player.UserId] or -math.huge
-                            if aa==bb then
-                                if a.distance==b.distance then return a.player.UserId<b.player.UserId end
-                                return a.distance<b.distance
-                            end
-                            return aa<bb
-                        end)
-                        local entry=targets[1]
-                        local target=entry.player
-                        local attacked=false
-                        local reason="Hub minimieren oder Kampfwerkzeug ausrüsten"
-                        lastAttempt[target.UserId]=os.clock()
-                        local tool=c:FindFirstChildOfClass("Tool")
-                        if minimized then
-                            attacked,reason=auraTap(entry.point)
+                        local hp=target.humanoid.Health
+                        if lastHealth and hp<lastHealth then lastDamage=os.clock() end
+                        lastHealth=hp
+                        if os.clock()-lastDamage>12 then
+                            setAura(false)
+                            message("PvE: Kein bestätigter Schaden. Aura aus.")
+                            warn("[Inxv] PvE: Kein HP-Verlust bei "..target.model.Name)
+                            return
                         end
-                        if not attacked and tool and tool.Enabled and not blocked(tool.Name) then
+                        local tool=c:FindFirstChildOfClass("Tool")
+                        local attacked,reason=false,"Hub minimieren"
+                        if tool and tool.Enabled and not blocked(tool.Name) then
                             local n=normalize(tool.Name)
                             if n:find("sword",1,true) or n:find("punch",1,true) or n:find("combat",1,true) or n:find("weapon",1,true) then
                                 attacked=pcall(function() tool:Activate() end)
-                                reason=attacked and "Werkzeug aktiviert" or "Werkzeugaktivierung fehlgeschlagen"
+                                reason=attacked and "Werkzeug aktiviert" or "Werkzeug fehlgeschlagen"
                             end
                         end
-                        if os.clock()>=nextNotice then
-                            for uid in pairs(lastAttempt) do
-                                if not Players:GetPlayerByUserId(uid) then lastAttempt[uid]=nil end
+                        if not attacked and minimized then
+                            local cam=WS.CurrentCamera
+                            if cam then
+                                local aim=target.model:FindFirstChild("Head") or er
+                                local p,onScreen=cam:WorldToScreenPoint(aim.Position)
+                                if onScreen and p.Z>0 then
+                                    local ray=RaycastParams.new()
+                                    ray.FilterType=Enum.RaycastFilterType.Exclude
+                                    ray.FilterDescendantsInstances={c}
+                                    local hit=WS:Raycast(cam.CFrame.Position,aim.Position-cam.CFrame.Position,ray)
+                                    if not hit or hit.Instance:IsDescendantOf(target.model) then
+                                        attacked,reason=auraTap(Vector2.new(p.X,p.Y))
+                                    else reason="Ziel verdeckt" end
+                                else reason="Gegner nicht im Sichtfeld" end
                             end
-                            print("[Inxv] KillAura: "..#targets.." sichtbare Ziele | "..tostring(reason).." | Distanz "..string.format("%.1f",entry.distance).." | "..target.Name)
-                            nextNotice=os.clock()+3
                         end
+                        notice(target.model.Name.." | HP "..format(hp).." | "..reason)
                     end)
                     if not ok then
                         setAura(false)
-                        warn("[Inxv] KillAura: "..tostring(err))
-                        message("KillAura gestoppt. Console prüfen.")
+                        warn("[Inxv] PvE-Aura: "..tostring(err))
+                        message("PvE-Aura gestoppt. Console prüfen.")
                     end
                 end
             end
@@ -1351,13 +1420,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 6   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 5 . 7   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 6   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 7   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
