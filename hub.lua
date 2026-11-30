@@ -1,4 +1,4 @@
--- Inxv Hub v6.0 | Mobile-first module launcher
+-- Inxv Hub v6.1 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 6 . 0   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 6 . 1   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -1334,6 +1334,20 @@ local titan={
             local target,lastHealth,lastDamage=nil,nil,0
             local lastScan,nextNotice,lastMove=0,0,0
             local movedTo=nil
+            local walkOnly=false
+            local moveStart=nil
+            local movingHumanoid=nil
+            local function stopApproach()
+                if movingHumanoid then
+                    pcall(function()
+                        local model=movingHumanoid.Parent
+                        local root=model and model:FindFirstChild("HumanoidRootPart")
+                        if root then movingHumanoid:MoveTo(root.Position) end
+                    end)
+                    movingHumanoid=nil
+                end
+                moveStart=nil
+            end
             local function notice(t)
                 if os.clock()>=nextNotice then
                     message("PvE: "..t)
@@ -1345,8 +1359,10 @@ local titan={
                 task.wait(0.25)
                 if not alive or dead then break end
                 if not auraEnabled then
-                    target=nil; movedTo=nil; lastHealth=nil; lastScan=0; lastMove=0
+                    stopApproach()
+                    target=nil; movedTo=nil; lastHealth=nil; lastScan=0; lastMove=0; walkOnly=false
                 elseif rebirthBusy or modal() or UIS:GetFocusedTextBox() or farmMode then
+                    if farmMode then movingHumanoid=nil; moveStart=nil else stopApproach() end
                     notice("Pausiert: "..(rebirthBusy and "Rebirth" or farmMode and "Auto Power/Wandroute" or "Menü/Chat"))
                 else
                     local ok,err=pcall(function()
@@ -1360,6 +1376,7 @@ local titan={
                             local enemy,eh,er=pveEnemy(target.model,wave)
                             if not enemy then
                                 if target.humanoid.Health<=0 then print("[Inxv] PvE: Gegner besiegt.") end
+                                stopApproach()
                                 target=nil; movedTo=nil; lastHealth=nil; lastScan=0
                             else target.humanoid=eh; target.root=er end
                         end
@@ -1388,23 +1405,38 @@ local titan={
                         local destination,gap=enemyStandPoint(c,r,target)
                         if not destination then notice("Kein sicherer Boden am Ziel."); return end
                         local lateral=Vector2.new(r.Position.X-er.Position.X,r.Position.Z-er.Position.Z).Magnitude
-                        if lateral>gap+8 or not movedTo then
-                            if os.clock()-lastMove<1.5 then return end
-                            lastMove=os.clock()
-                            if movedTo and (er.Position-movedTo).Magnitude<12 then
-                                setAura(false)
-                                message("PvE: Teleport nicht bestätigt. Aura aus.")
-                                warn("[Inxv] PvE: Position korrigiert oder Bewegung fehlgeschlagen.")
-                                return
+                        if lateral>gap+8 then
+                            if movedTo and not walkOnly then
+                                if os.clock()-lastMove<1.5 then return end
+                                walkOnly=true
+                                print("[Inxv] PvE: Teleport nicht bestätigt; normale Bewegung als Alternative.")
                             end
-                            local face=Vector3.new(er.Position.X,destination.Y,er.Position.Z)
-                            local desired=CFrame.lookAt(destination,face)
-                            c:PivotTo(desired*r.CFrame:Inverse()*c:GetPivot())
-                            movedTo=er.Position
+                            if walkOnly then
+                                if not moveStart then moveStart=os.clock() end
+                                if os.clock()-moveStart>12 then
+                                    stopApproach()
+                                    setAura(false)
+                                    message("PvE: Laufweg blockiert. Aura aus.")
+                                    return
+                                end
+                                if os.clock()-lastMove>=0.7 then
+                                    lastMove=os.clock()
+                                    movingHumanoid=h
+                                    h:MoveTo(Vector3.new(destination.X,destination.Y,destination.Z))
+                                end
+                                notice("Laufe zum Gegner: "..target.model.Name)
+                            elseif os.clock()-lastMove>=1.5 then
+                                lastMove=os.clock()
+                                local face=Vector3.new(er.Position.X,destination.Y,er.Position.Z)
+                                local desired=CFrame.lookAt(destination,face)
+                                c:PivotTo(desired*r.CFrame:Inverse()*c:GetPivot())
+                                movedTo=er.Position
+                                notice("Zum Gegner: "..target.model.Name)
+                            end
                             lastDamage=os.clock()
-                            notice("Zum Gegner: "..target.model.Name)
                             return
                         end
+                        stopApproach()
                         local hp=target.humanoid.Health
                         if lastHealth and hp<lastHealth then lastDamage=os.clock() end
                         lastHealth=hp
@@ -1442,6 +1474,7 @@ local titan={
                         notice(target.model.Name.." | HP "..format(hp).." | "..reason)
                     end)
                     if not ok then
+                        stopApproach()
                         setAura(false)
                         warn("[Inxv] PvE-Aura: "..tostring(err))
                         message("PvE-Aura gestoppt. Console prüfen.")
@@ -1475,13 +1508,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 6 . 0   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 6 . 1   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 6 . 0   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 6 . 1   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
