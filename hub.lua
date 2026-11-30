@@ -1,4 +1,4 @@
--- Inxv Hub v3.9 | Mobile-first module launcher
+-- Inxv Hub v4.0 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 9",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 4 . 0",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -814,8 +814,17 @@ local titan={
                 local ok,err=pcall(function()
                     local candidates=discoverTraining()
                     if not active() then result("Bag-Test abgebrochen."); return end
-                    local _,_,r=character()
+                    local c,h,r=character()
                     if not r then result("Kein Charakter."); return end
+                    local function bagRange(model,humanoid,root)
+                        local extent=math.max(root.Size.X,root.Size.Z)*0.5
+                        local ok,size=pcall(function() return model:GetExtentsSize() end)
+                        if ok then extent=math.max(extent,math.max(size.X,size.Z)*0.5) end
+                        -- Account for large characters and the normal hit animation's stand-off.
+                        return math.clamp(math.max(14,extent+10,humanoid.HipHeight*0.5+14),14,65)
+                    end
+                    local range=bagRange(c,h,r)
+                    print(string.format("[Inxv] Bag-Test: dynamischer Suchradius %.1f Studs",range))
                     local function distance(q,root)
                         local function horizontal(p)
                             local d=root.Position-p
@@ -834,10 +843,10 @@ local titan={
                     local selected
                     for _,q in ipairs(candidates) do
                         local dist=distance(q,r)
-                        if dist<=25 then
+                        if dist<=range then
                             print(string.format("[Inxv] Sack x%s | %.1f Studs | %s",tostring(q.mult),dist,q.paid and "ausgeschlossen" or q.free and "entsperrt" or "nicht bestätigt"))
                         end
-                        if q.free and not q.paid and dist<=14 then
+                        if q.free and not q.paid and dist<=range then
                             if not selected or dist<distance(selected,r) then selected=q end
                         end
                     end
@@ -866,8 +875,8 @@ local titan={
                     local before=localValues().power
                     if before==nil then result("Power nicht lesbar."); return end
                     task.wait(1)
-                    local _,_,rr=character()
-                    if not active() or not rr or distance(selected,rr)>14 then result("Bag-Test abgebrochen."); return end
+                    local cc,hh,rr=character()
+                    if not active() or not rr or cc~=c or distance(selected,rr)>bagRange(cc,hh,rr) then result("Bag-Test abgebrochen."); return end
                     if localValues().power~=before then result("Power steigt bereits. Kein eindeutiger Test möglich."); return end
                     local fired=pcall(function() event:FireServer() end)
                     if not fired then result("BagClick-Aufruf fehlgeschlagen."); return end
@@ -1322,7 +1331,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 9"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 0"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
