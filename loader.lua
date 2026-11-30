@@ -1,4 +1,4 @@
--- Inxv Hub v2.0 | Mobile-first module launcher
+-- Inxv Hub v2.1 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -116,7 +116,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2 . 1",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -191,7 +191,96 @@ bind(gui.Destroying,function() unloadHub(true) end)
 -- helpers and can return a cleanup function. No game-specific module is installed yet.
 -- Example fields: id, title, description, places (set of numeric PlaceIds), build.
 local modules={}
-local function supported(m) return m.demo==true or (m.places and m.places[game.PlaceId]==true) end
+local function supported(m)
+    return m.demo==true or (m.places and m.places[game.PlaceId]==true) or (m.universe~=nil and game.GameId==m.universe)
+end
+-- Titan Evolution: game-specific read-only dashboard, no simulated inputs or purchases.
+local titan={
+    id="titan-evolution",title="+1 Titan Evolution!",description="Power / Wins / Rebirth",icon="T",
+    places={[86483978642092]=true},universe=10769541317,
+    build=function(ctx)
+        local body=ctx.body
+        label(body,"TITAN EVOLUTION   /   MODULE 01",9,0,420,20,10,C.green,Enum.Font.GothamBold)
+        label(body,"Titan Command",9,20,420,31,24,C.white,Enum.Font.GothamBlack)
+        local fields={}
+        local aliases={
+            power={power=true,strength=true},
+            wins={wins=true},
+            rebirth={rebirth=true,rebirths=true}
+        }
+        local function format(v)
+            if type(v)~="number" or v~=v or math.abs(v)==math.huge then return "—" end
+            local a=math.abs(v)
+            if a>=1e12 then return string.format("%.2fT",v/1e12) end
+            if a>=1e9 then return string.format("%.2fB",v/1e9) end
+            if a>=1e6 then return string.format("%.2fM",v/1e6) end
+            if a>=1e3 then return string.format("%.2fK",v/1e3) end
+            return tostring(v)
+        end
+        local function readStats()
+            local found={}
+            local function put(k,v)
+                k=string.lower(k):gsub("[%s_]","")
+                if type(v)~="number" then return end
+                for name,words in pairs(aliases) do
+                    if found[name]==nil and words[k] then found[name]=v end
+                end
+            end
+            local ls=player:FindFirstChild("leaderstats")
+            if ls then
+                for _,o in ipairs(ls:GetChildren()) do
+                    if o:IsA("IntValue") or o:IsA("NumberValue") then put(o.Name,o.Value) end
+                end
+            end
+            for k,v in pairs(player:GetAttributes()) do put(k,v) end
+            return found
+        end
+        for i,k in ipairs({"power","wins","rebirth"}) do
+            local card=make("Frame",body,{Position=UDim2.fromOffset(8+(i-1)*145,58),Size=UDim2.fromOffset(138,64),BackgroundColor3=C.panel,BorderSizePixel=0})
+            corner(card,14); stroke(card)
+            label(card,string.upper(k),10,5,118,20,10,C.muted,Enum.Font.GothamBold)
+            fields[k]=label(card,"—",10,24,118,33,21,C.green,Enum.Font.GothamBold)
+        end
+        local status=label(body,"Werte werden gesucht ...",10,128,426,20,11,C.muted)
+        local advice=make("Frame",body,{Position=UDim2.fromOffset(8,151),Size=UDim2.fromOffset(428,48),BackgroundColor3=C.panel,BorderSizePixel=0})
+        corner(advice,12)
+        local steps={
+            {"POWER","Trainiere, um staerker zu werden."},
+            {"WINS","Durchbrich Waende und sammle Wins."},
+            {"EVOLUTION","Schalte staerkere Titanen frei."},
+            {"REBIRTH","Erhoehe deine Multiplikatoren."},
+            {"PETS","Nutze kostenlose Boosts und Belohnungen."}
+        }
+        local n=1
+        local a=label(advice,steps[n][1],10,2,405,18,10,C.green,Enum.Font.GothamBold)
+        local b=label(advice,steps[n][2],10,19,405,23,12,C.white)
+        ctx.button(body,"Tipp wechseln",8,206,208,36,function()
+            n=n%#steps+1; a.Text=steps[n][1]; b.Text=steps[n][2]
+        end,pageConnections,C.card)
+        ctx.button(body,"Zur Bibliothek",228,206,208,36,function() renderHub() end,pageConnections,C.green,C.bg)
+        local alive=true
+        local function refresh()
+            local stats=readStats()
+            local count=0
+            for k,o in pairs(fields) do
+                o.Text=format(stats[k])
+                if stats[k]~=nil then count=count+1 end
+            end
+            status.Text=count==0 and "Keine passenden lokalen Spielwerte gefunden." or (tostring(count).." / 3 Werte verfuegbar  |  Read-only")
+        end
+        refresh()
+        local worker=task.spawn(function()
+            while alive and not dead do
+                task.wait(1)
+                if not alive or dead or not status.Parent then break end
+                local ok=pcall(refresh)
+                if not ok then status.Text="Werte momentan nicht lesbar." end
+            end
+        end)
+        return function() alive=false; pcall(task.cancel,worker) end
+    end
+}
+table.insert(modules,titan)
 local demo={
     id="interface-demo",title="The Lab",description="Interaktive Design-Demo",demo=true,
     build=function(ctx)
@@ -236,7 +325,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 1"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
@@ -275,7 +364,7 @@ renderHub=function()
             local art=make("Frame",r,{Position=UDim2.fromOffset(9,9),Size=UDim2.fromOffset(58,58),BackgroundColor3=C.card,BorderSizePixel=0,ClipsDescendants=true})
             corner(art,12)
             make("UIGradient",art,{Rotation=45,Color=ColorSequence.new(C.green,C.muted)})
-            local letter=label(art,m.demo and "X" or string.upper(string.sub(m.title,1,1)),0,0,58,58,29,C.white,Enum.Font.GothamBlack)
+            local letter=label(art,m.icon or (m.demo and "X" or string.upper(string.sub(m.title,1,1))),0,0,58,58,29,C.white,Enum.Font.GothamBlack)
             letter.TextXAlignment=Enum.TextXAlignment.Center
             label(r,m.demo and "PREVIEW" or (available and "AVAILABLE" or "NOT IN THIS GAME"),79,6,232,16,9,available and C.green or C.muted,Enum.Font.GothamBold)
             label(r,m.title,79,23,257,24,17,C.white,Enum.Font.GothamBold)
