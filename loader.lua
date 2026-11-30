@@ -1,4 +1,4 @@
--- Roblox Lern-KI 2.0 | Offline | Bewegungsagent
+-- Roblox Lern-KI 2.1 | Offline | Bewegungsagent
 -- Nur in Erlebnissen verwenden, die Automatisierung erlauben.
 -- Kein LLM, kein Netzwerk, keine Kauf-/Handels-/Remote-/Klickbefehle.
 local Players = game:GetService("Players")
@@ -59,7 +59,7 @@ local function destroyPath()
     if activePath then pcall(function() activePath:Destroy() end); activePath = nil end
 end
 local mem = {v=2, steps=0, wins=0, losses=0, cells={}, edges={}, facts={}}
-local file = "OfflineLernKI_v2_"..tostring(game.PlaceId)..".json"
+local file = "OfflineLernKI_v21_"..tostring(game.PlaceId)..".json"
 local storage = type(readfile)=="function" and type(writefile)=="function"
 local function count(t) local n=0; for _ in pairs(t) do n=n+1 end; return n end
 local function finite(x) return type(x)=="number" and x==x and math.abs(x)<1e12 end
@@ -143,7 +143,7 @@ local function button(parent,t,x,y,w,h,color)
     b.TextSize=13; b.Parent=parent; round(b); return b
 end
 local neutral=Color3.fromRGB(49,62,82)
-local title=text(panel,"LERN-KI 2.0 | OFFLINE",10,0,224,40,15); title.Active=true
+local title=text(panel,"LERN-KI 2.1 | OFFLINE",10,0,224,40,15); title.Active=true
 local mini=button(panel,"-",244,5,36,30,neutral)
 local body=Instance.new("Frame"); body.BackgroundTransparency=1; body.Size=UDim2.fromOffset(290,236); body.Position=UDim2.fromOffset(0,40); body.Parent=panel
 local safeLabel=text(body,"NUR BEWEGUNG | KEINE KAUFAKTIONEN",8,0,274,20,10); safeLabel.TextColor3=Color3.fromRGB(139,219,174)
@@ -314,20 +314,21 @@ local function scan(c,r,rad)
         local key=from..">"..k; local rec=mem.edges[key] or {q=0,n=0}
         local novelty=1/(1+(mem.cells[k] or 0))
         local dist=(f-r.Position).Magnitude
-        local score=rec.q+2.2*novelty+1.1/math.sqrt(1+rec.n)+0.4*dist/rad+(isGoal and 2.0 or 0)+math.random()*0.20
+        local score=rec.q+2.2*novelty+1.1/math.sqrt(1+rec.n)-0.9*math.abs(dist-22)/math.max(22,rad)+(isGoal and 0.8 or 0)+math.random()*0.20
         if nearestShop(r.Position,shops)<13 then score=score+math.min(4,(nearestShop(f,shops)-nearestShop(r.Position,shops))/6) end
         opts[#opts+1]={pos=f,key=key,score=score,goal=isGoal}
     end
     -- 16 directions, three distances: 48 sample points, plus named objectives.
-    for _,d in ipairs({math.max(12,rad/4),rad/2,rad}) do
+    for _,d in ipairs({12,22,36,math.max(40,rad/2),rad}) do
         for i=0,15 do
             local a=i*math.pi/8
             add(r.Position+Vector3.new(math.cos(a)*d,0,math.sin(a)*d),false)
         end
     end
     if autoGoal then for _,p in ipairs(goals) do
-        -- Approach rather than click or activate the object.
-        local dir=flat(r.Position-p); if dir.Magnitude>0.1 then add(p+dir.Unit*4,true) end
+        -- Explore toward a hint in short stages; never activate it.
+        local dir=flat(p-r.Position)
+        if dir.Magnitude>8 then add(r.Position+dir.Unit*math.min(32,dir.Magnitude-6),true) end
     end end
     table.sort(opts,function(a,b) return a.score>b.score end)
     return opts,shops,#goals,rp
@@ -342,8 +343,12 @@ local function waypoints(c,h,r,a,shops)
     destroyPath()
     local path=PF:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,AgentCanClimb=false,WaypointSpacing=4})
     activePath=path
-    local ok=pcall(function() path:ComputeAsync(r.Position,a.pos) end)
-    if not ok or path.Status~=Enum.PathStatus.Success then destroyPath(); return nil end
+    local lift=math.clamp(h.HipHeight+r.Size.Y/2,2,5)
+    local ok=pcall(function() path:ComputeAsync(r.Position,a.pos+Vector3.new(0,lift,0)) end)
+    if not ok or path.Status~=Enum.PathStatus.Success then
+        local why=ok and tostring(path.Status) or "ComputeAsync"
+        destroyPath(); return nil,why
+    end
     local pts=path:GetWaypoints(); destroyPath()
     local escaping=nearShop(r.Position,shops); local prev=r.Position
     for _,w in ipairs(pts) do
@@ -351,9 +356,9 @@ local function waypoints(c,h,r,a,shops)
         for i=1,math.max(1,math.ceil(length/3)) do
             local p=prev:Lerp(w.Position,i/math.max(1,math.ceil(length/3)))
             if escaping then
-                if nearestShop(p,shops)+0.5<nearestShop(prev,shops) then return nil end
+                if nearestShop(p,shops)+0.5<nearestShop(prev,shops) then return nil,"Shop-Sicherheitsabstand" end
                 if not nearShop(p,shops) then escaping=false end
-            elseif nearShop(p,shops) then return nil end
+            elseif nearShop(p,shops) then return nil,"Shop-Sicherheitsabstand" end
         end
         prev=w.Position
     end
@@ -366,7 +371,8 @@ local function follow(g,c,h,r,pts,rp)
         if not live(g) then return "cancel" end
         if player.Character~=c or h.Health<=0 then return "death" end
         if (flat(r.Position)-flat(w.Position)).Magnitude>2 or math.abs(r.Position.Y-w.Position.Y)>5 then
-            local deadline=os.clock()+math.clamp((r.Position-w.Position).Magnitude/math.max(6,h.WalkSpeed)*3+1,2,6)
+            local deadline=os.clock()+math.clamp((r.Position-w.Position).Magnitude/math.max(6,h.WalkSpeed)*4+2,3,9)
+            local nextMove=0
             local lastMove=os.clock(); local lastPos=r.Position; local jumped=false
             while live(g) do
                 if player.Character~=c or h.Health<=0 then return "death" end
@@ -376,19 +382,19 @@ local function follow(g,c,h,r,pts,rp)
                 if modal and not shopAtStart then halt(); return "replan" end
                 local dist=(flat(r.Position)-flat(w.Position)).Magnitude
                 if dist<2.2 and math.abs(r.Position.Y-w.Position.Y)<5 then break end
-                if os.clock()>deadline or os.clock()-began>20 then return "blocked" end
+                if os.clock()>deadline or os.clock()-began>30 then return "Zeitlimit" end
                 local direction=flat(w.Position-r.Position)
                 if direction.Magnitude>0.1 then
                     local obstacle=WS:Raycast(r.Position,direction.Unit*math.min(3,direction.Magnitude),rp)
-                    if obstacle and (named(obstacle.Instance,shopWords) or named(obstacle.Instance,dangerWords)) then return "blocked" end
+                    if obstacle and (named(obstacle.Instance,shopWords) or named(obstacle.Instance,dangerWords)) then return "Shop/Gefahr" end
                     local ahead=r.Position+direction.Unit*math.min(4,direction.Magnitude)
-                    if not floorAt(ahead,rp) and w.Action~=Enum.PathWaypointAction.Jump then return "blocked" end
-                    h:Move(direction.Unit,false)
+                    if not floorAt(ahead,rp) and w.Action~=Enum.PathWaypointAction.Jump then return "Kein sicherer Boden" end
+                    if os.clock()>=nextMove then h:MoveTo(w.Position); nextMove=os.clock()+0.6 end
                 end
                 if w.Action==Enum.PathWaypointAction.Jump and not jumped then h.Jump=true; jumped=true end
                 if (r.Position-lastPos).Magnitude>0.8 then lastPos=r.Position; lastMove=os.clock() end
-                if os.clock()-lastMove>1.3 then
-                    if not jumped and floorAt(r.Position,rp) then h.Jump=true; jumped=true; lastMove=os.clock() else return "blocked" end
+                if os.clock()-lastMove>2.0 then
+                    if not jumped and floorAt(r.Position,rp) then h.Jump=true; jumped=true; nextMove=0; lastMove=os.clock() else return "Keine Bewegung" end
                 end
                 task.wait(0.10)
             end
@@ -410,11 +416,13 @@ local function loop(g)
             local opts,shops,goals,rp=scan(c,r,ranges[ri])
             if not live(g) then return end
             local chosen,pts
-            local tries=math.min(5,#opts)
+            local tries=math.min(8,#opts)
+            local why="Keine sicheren Ziele"
             for i=1,tries do
                 if not live(g) then return end
                 if menuOpen() then break end
-                local a=opts[i]; local p=waypoints(c,h,r,a,shops)
+                local a=opts[i]; local p,reason=waypoints(c,h,r,a,shops)
+                why=reason or why
                 if not live(g) then return end
                 if p then chosen,pts=a,p; break end
                 learn(a,-2,false)
@@ -427,16 +435,19 @@ local function loop(g)
                 local result=follow(g,c,h,r,pts,rp); halt()
                 if not live(g) then return end
                 if result~="pause" and result~="replan" and result~="cancel" then
+                    local moved=(flat(r.Position)-flat(p0)).Magnitude
                     local success=result=="success" and (flat(r.Position)-flat(chosen.pos)).Magnitude<6
-                    local reward=success and (new and 3 or 1) or (result=="death" and -6 or -3)
+                    local partial=not success and moved>=5 and result~="death" and h.Health>=hp
+                    local reward=success and (new and 3 or 1) or (partial and 0.5 or (result=="death" and -6 or -3))
+                    say(string.format("%s | %.1f Studs",success and "Ziel erreicht" or (partial and "Teilweg" or result),moved))
                     if h.Health<hp then reward=reward-2 end
                     reward=reward+progressReward(before,progress())
                     mark(floorAt(p0,rp) or p0); if r.Parent then mark(floorAt(r.Position,rp) or r.Position) end
                     learn(chosen,reward,success)
                 end
-                show(); task.wait(0.2)
+                show(); task.wait(0.8)
             else
-                halt(); show(); say("Kein sicherer Pfad. Suche erneut ...")
+                halt(); show(); say("Pfad fehlt: "..why)
                 task.wait(1.0)
             end
         end
