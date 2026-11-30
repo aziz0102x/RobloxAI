@@ -1,8 +1,10 @@
--- Inxv Hub v2.2 | Mobile-first module launcher
+-- Inxv Hub v2.3 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
 local TS=game:GetService("TweenService")
+local PF=game:GetService("PathfindingService")
+local GS=game:GetService("GuiService")
 local UIS=game:GetService("UserInputService")
 local WS=game:GetService("Workspace")
 local player=Players.LocalPlayer
@@ -116,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2 . 2",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2 . 3",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -196,21 +198,21 @@ local function supported(m)
 end
 -- Titan Evolution: game-specific read-only dashboard, no simulated inputs or purchases.
 local titan={
-    id="titan-evolution",title="+1 Titan Evolution!",description="Progress / Goals / Diagnostics",icon="T",
+    id="titan-evolution",title="+1 Titan Evolution!",description="Training / Route / Progress",icon="T",
     places={[86483978642092]=true},universe=10769541317,
     build=function(ctx)
         local body=ctx.body
         local features={
-            {key="power",title="Power",names={"power","strength"},hint="Trainiere durch die Spielsteuerung."},
-            {key="wins",title="Wins",names={"wins","victories"},hint="Durchbrich Wände."},
-            {key="rebirth",title="Rebirth",names={"rebirth","rebirths"},hint="Prüfe die kostenlose Rebirth-Option."},
+            {key="power",title="Power",names={"power","strength","kraft"},hint="Trainiere durch die Spielsteuerung."},
+            {key="wins",title="Wins",names={"wins","victories","siege"},hint="Durchbrich Wände."},
+            {key="rebirth",title="Rebirth",names={"rebirth","rebirths","wiedergeburt"},hint="Prüfe die kostenlose Rebirth-Option."},
             {key="evolution",title="Evolution",names={"evolution","titan","titans","transformation"},hint="Prüfe freigeschaltete Titanen."},
-            {key="pets",title="Pets",names={"pets","pet","egg","eggs","hatch"},hint="Prüfe verfügbare kostenlose Optionen."},
-            {key="rewards",title="Rewards",names={"rewards","reward","daily","gift","gifts","playtime"},hint="Prüfe fällige Geschenke."},
-            {key="quests",title="Quests",names={"quest","quests","mission","missions"},hint="Prüfe aktive Aufgaben."},
+            {key="pets",title="Pets",names={"pets","pet","egg","eggs","hatch","haustiere","eier"},hint="Prüfe verfügbare kostenlose Optionen."},
+            {key="rewards",title="Rewards",names={"rewards","reward","daily","gift","gifts","playtime","geschenk","geschenkfertig","spielzeitbelohnungen","playtimerewards"},hint="Prüfe fällige Geschenke."},
+            {key="quests",title="Quests",names={"quest","quests","mission","missions","missionen"},hint="Prüfe aktive Aufgaben."},
             {key="world",title="World",names={"world","worlds","liberia","ocean"},hint="Prüfe die nächste Welt."},
             {key="titles",title="Titles",names={"title","titles"},hint="Prüfe verfügbare Titel."},
-            {key="equipment",title="Equipment",names={"equipment","equip","items","inventory","upgrade","upgrades"},hint="Vergleiche verfügbare Ausrüstung."}
+            {key="equipment",title="Equipment",names={"equipment","equip","items","inventory","upgrade","upgrades","inventar","verbesserungen","gegenstaende"},hint="Vergleiche verfügbare Ausrüstung."}
         }
         local function normalize(t) return string.lower(tostring(t or "")):gsub("[%s_%-%p]","") end
         local function exact(f,k)
@@ -303,12 +305,170 @@ local titan={
             label(card,f.hint,9,20,398,20,10,C.muted)
             rows[f.key]=v
         end
-        ctx.button(body,"Messung reset",8,210,208,33,function()
-            table.clear(first); table.clear(latest); table.clear(seen)
-            state.Text="Messung zurückgesetzt"
-        end,pageConnections,C.card)
-        ctx.button(body,"Zur Bibliothek",228,210,208,33,function() renderHub() end,pageConnections,C.green,C.bg)
         local alive=true
+        local farmOpen=false
+        local farmWorker, farmMode=nil,nil
+        local farmToken=0
+        local controls=nil
+        local controlLocked=false
+        local trainingSpot=nil
+        local route={}
+        local activePath=nil
+        local function character()
+            local c=player.Character
+            if not c then return end
+            local h=c:FindFirstChildOfClass("Humanoid")
+            local r=c:FindFirstChild("HumanoidRootPart")
+            if h and r and h.Health>0 then return c,h,r end
+        end
+        local function halt()
+            local _,h,r=character()
+            if h then pcall(function() h:MoveTo(r.Position); h:Move(Vector3.zero,false) end) end
+            if controlLocked and controls then pcall(function() controls:Enable() end) end
+            controlLocked=false; controls=nil
+        end
+        local function acquire()
+            if controlLocked then return end
+            local ok,c=pcall(function()
+                local ps=player:FindFirstChild("PlayerScripts")
+                local m=ps and ps:FindFirstChild("PlayerModule")
+                return m and require(m):GetControls()
+            end)
+            if ok and c then controls=c; controlLocked=pcall(function() c:Disable() end) end
+        end
+        local farmStatus
+        local function message(t)
+            if farmStatus and farmStatus.Parent then farmStatus.Text=t end
+        end
+        local function stopFarm(t)
+            farmToken=farmToken+1; farmMode=nil
+            if farmWorker then pcall(task.cancel,farmWorker); farmWorker=nil end
+            if activePath then pcall(function() activePath:Destroy() end); activePath=nil end
+            halt(); message(t or "Gestoppt")
+        end
+        local function modal()
+            local ok,v=pcall(function() return GS.MenuIsOpen end)
+            return ok and v==true
+        end
+        local function walk(target,token)
+            local c,h,r=character()
+            if not c then return false,"Kein Charakter" end
+            if (r.Position-target).Magnitude>350 then return false,"Ziel zu weit entfernt" end
+            if (r.Position-target).Magnitude<4 then return true end
+            local path=PF:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=4})
+            activePath=path
+            local ok=pcall(function() path:ComputeAsync(r.Position,target) end)
+            local success=ok and path.Status==Enum.PathStatus.Success
+            local points=success and path:GetWaypoints() or {}
+            path:Destroy(); activePath=nil
+            if not success then return false,"Kein Pfad zum Lernpunkt" end
+            for _,w in ipairs(points) do
+                if token~=farmToken or not alive then return false,"Gestoppt" end
+                if modal() then return false,"Spielmenü geöffnet" end
+                if player.Character~=c or h.Health<=0 then return false,"Charakter gewechselt" end
+                local deadline=os.clock()+8
+                if w.Action==Enum.PathWaypointAction.Jump then h.Jump=true end
+                h:MoveTo(w.Position)
+                while (Vector3.new(r.Position.X,0,r.Position.Z)-Vector3.new(w.Position.X,0,w.Position.Z)).Magnitude>2.6 or math.abs(r.Position.Y-w.Position.Y)>6 do
+                    if not alive or token~=farmToken then return false,"Gestoppt" end
+                    if modal() or player.Character~=c or h.Health<=0 then return false,"Menü oder Respawn" end
+                    if os.clock()>deadline then return false,"Weg blockiert" end
+                    task.wait(0.12)
+                end
+            end
+            return true
+        end
+        local function beginFarm(mode)
+            stopFarm()
+            if mode=="power" and not trainingSpot then message("Erst kostenlosen Trainingsplatz merken."); return end
+            if mode=="wins" and #route==0 then message("Erst Wandroute markieren."); return end
+            farmMode=mode
+            local token=farmToken
+            farmWorker=task.spawn(function()
+                local ok,err=pcall(function()
+                    acquire()
+                    if mode=="power" then
+                        message("Laufe zum gelernten Trainingsplatz ...")
+                        local reached,why=walk(trainingSpot,token)
+                        if not reached then message(why); return end
+                        halt()
+                        local before=localValues().power
+                        message("Trainiere am Lernpunkt ...")
+                        while alive and token==farmToken do
+                            task.wait(3)
+                            if not alive or token~=farmToken then return end
+                            local _,_,r=character()
+                            if modal() or not r then message("Training unterbrochen."); return end
+                            if (r.Position-trainingSpot).Magnitude>8 then
+                                acquire()
+                                local yes,reason=walk(trainingSpot,token)
+                                halt()
+                                if not yes then message(reason); return end
+                            end
+                            local now=localValues().power
+                            if before and now then message("Training | Δ "..format(now-before)) end
+                        end
+                    else
+                        local before=localValues().wins
+                        for i,p in ipairs(route) do
+                            message("Wandroute "..i.."/"..#route)
+                            local reached,why=walk(p,token)
+                            if not reached then message(why); return end
+                            local deadline=os.clock()+8
+                            while alive and token==farmToken and os.clock()<deadline do
+                                if modal() then message("Spielmenü geöffnet."); return end
+                                task.wait(0.25)
+                            end
+                            if token~=farmToken or not alive then return end
+                        end
+                        local now=localValues().wins
+                        message(before and now and ("Route beendet | Δ Wins "..format(now-before)) or "Route beendet")
+                    end
+                end)
+                if token==farmToken then
+                    farmMode=nil; farmWorker=nil; halt()
+                    if not ok then message("Navigation: "..tostring(err):sub(1,80)) end
+                end
+            end)
+        end
+        local monitorChildren={}
+        for _,o in ipairs(body:GetChildren()) do monitorChildren[#monitorChildren+1]=o end
+        local farm=make("Frame",body,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false})
+        label(farm,"TITAN COMMAND / ROUTEN-LERNMODUS",9,0,420,20,10,C.green,Enum.Font.GothamBold)
+        local pointsLabel=label(farm,"Training: — | Wandpunkte: 0",9,25,420,24,14,C.white,Enum.Font.GothamBold)
+        farmStatus=label(farm,"Kostenlose Positionen zuerst selbst prüfen.",9,53,420,24,12,C.muted)
+        local function updatePoints()
+            pointsLabel.Text="Training: "..(trainingSpot and "gemerkt" or "—").." | Wandpunkte: "..#route
+        end
+        ctx.button(farm,"Trainingsplatz merken",8,83,208,34,function()
+            if farmMode then return end
+            local _,_,r=character()
+            if r then trainingSpot=r.Position; updatePoints(); message("Trainingsplatz gemerkt (Sitzung).") end
+        end,pageConnections,C.card)
+        ctx.button(farm,"Wandpunkt hinzufügen",228,83,208,34,function()
+            if farmMode then return end
+            local _,_,r=character()
+            if r and #route<32 then
+                if #route==0 or (r.Position-route[#route]).Magnitude>=5 then
+                    route[#route+1]=r.Position; updatePoints(); message("Wandpunkt gemerkt (Sitzung).")
+                else message("Mindestens 5 Studs Abstand.") end
+            end
+        end,pageConnections,C.card)
+        ctx.button(farm,"Auto Power",8,123,208,34,function() beginFarm("power") end,pageConnections,C.green,C.bg)
+        ctx.button(farm,"Wandroute starten",228,123,208,34,function() beginFarm("wins") end,pageConnections,C.green,C.bg)
+        ctx.button(farm,"STOP",8,163,208,34,function() stopFarm() end,pageConnections,C.card)
+        ctx.button(farm,"Wandroute löschen",228,163,208,34,function()
+            stopFarm(); table.clear(route); updatePoints(); message("Wandroute gelöscht.")
+        end,pageConnections,C.card)
+        local function setFarm(v)
+            farmOpen=v; farm.Visible=v
+            for _,o in ipairs(monitorChildren) do if o:IsA("GuiObject") then o.Visible=not v end end
+        end
+        ctx.button(farm,"Zum Monitor",8,207,208,34,function() setFarm(false) end,pageConnections,C.card)
+        ctx.button(farm,"Zur Bibliothek",228,207,208,34,function() renderHub() end,pageConnections,C.card)
+        local farmBtn=ctx.button(body,"Farm / Lernmodus",8,210,208,33,function() setFarm(true) end,pageConnections,C.green,C.bg)
+        local backBtn=ctx.button(body,"Zur Bibliothek",228,210,208,33,function() renderHub() end,pageConnections,C.card)
+        monitorChildren[#monitorChildren+1]=farmBtn; monitorChildren[#monitorChildren+1]=backBtn
         local function refresh()
             local stats=localValues()
             local ui,shop=uiEvidence()
@@ -342,7 +502,7 @@ local titan={
                 if not success then state.Text="Spielwerte derzeit nicht lesbar." end
             end
         end)
-        return function() alive=false; pcall(task.cancel,worker) end
+        return function() alive=false; stopFarm(); pcall(task.cancel,worker) end
     end
 }
 table.insert(modules,titan)
@@ -390,7 +550,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 2"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 3"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
