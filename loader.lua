@@ -1,4 +1,4 @@
--- Inxv Hub v2.1 | Mobile-first module launcher
+-- Inxv Hub v2.2 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -116,7 +116,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2 . 1",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2 . 2",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -196,35 +196,44 @@ local function supported(m)
 end
 -- Titan Evolution: game-specific read-only dashboard, no simulated inputs or purchases.
 local titan={
-    id="titan-evolution",title="+1 Titan Evolution!",description="Power / Wins / Rebirth",icon="T",
+    id="titan-evolution",title="+1 Titan Evolution!",description="Progress / Goals / Diagnostics",icon="T",
     places={[86483978642092]=true},universe=10769541317,
     build=function(ctx)
         local body=ctx.body
-        label(body,"TITAN EVOLUTION   /   MODULE 01",9,0,420,20,10,C.green,Enum.Font.GothamBold)
-        label(body,"Titan Command",9,20,420,31,24,C.white,Enum.Font.GothamBlack)
-        local fields={}
-        local aliases={
-            power={power=true,strength=true},
-            wins={wins=true},
-            rebirth={rebirth=true,rebirths=true}
+        local features={
+            {key="power",title="Power",names={"power","strength"},hint="Trainiere durch die Spielsteuerung."},
+            {key="wins",title="Wins",names={"wins","victories"},hint="Durchbrich Wände."},
+            {key="rebirth",title="Rebirth",names={"rebirth","rebirths"},hint="Prüfe die kostenlose Rebirth-Option."},
+            {key="evolution",title="Evolution",names={"evolution","titan","titans","transformation"},hint="Prüfe freigeschaltete Titanen."},
+            {key="pets",title="Pets",names={"pets","pet","egg","eggs","hatch"},hint="Prüfe verfügbare kostenlose Optionen."},
+            {key="rewards",title="Rewards",names={"rewards","reward","daily","gift","gifts","playtime"},hint="Prüfe fällige Geschenke."},
+            {key="quests",title="Quests",names={"quest","quests","mission","missions"},hint="Prüfe aktive Aufgaben."},
+            {key="world",title="World",names={"world","worlds","liberia","ocean"},hint="Prüfe die nächste Welt."},
+            {key="titles",title="Titles",names={"title","titles"},hint="Prüfe verfügbare Titel."},
+            {key="equipment",title="Equipment",names={"equipment","equip","items","inventory","upgrade","upgrades"},hint="Vergleiche verfügbare Ausrüstung."}
         }
+        local function normalize(t) return string.lower(tostring(t or "")):gsub("[%s_%-%p]","") end
+        local function exact(f,k)
+            k=normalize(k)
+            for _,n in ipairs(f.names) do if k==n then return true end end
+            return false
+        end
+        local function valid(v)
+            return type(v)=="number" and v==v and math.abs(v)<math.huge
+        end
         local function format(v)
-            if type(v)~="number" or v~=v or math.abs(v)==math.huge then return "—" end
+            if not valid(v) then return "—" end
             local a=math.abs(v)
-            if a>=1e12 then return string.format("%.2fT",v/1e12) end
-            if a>=1e9 then return string.format("%.2fB",v/1e9) end
-            if a>=1e6 then return string.format("%.2fM",v/1e6) end
-            if a>=1e3 then return string.format("%.2fK",v/1e3) end
+            for _,p in ipairs({{1e12,"T"},{1e9,"B"},{1e6,"M"},{1e3,"K"}}) do
+                if a>=p[1] then return string.format("%.2f%s",v/p[1],p[2]) end
+            end
             return tostring(v)
         end
-        local function readStats()
+        local function localValues()
             local found={}
             local function put(k,v)
-                k=string.lower(k):gsub("[%s_]","")
-                if type(v)~="number" then return end
-                for name,words in pairs(aliases) do
-                    if found[name]==nil and words[k] then found[name]=v end
-                end
+                if not valid(v) then return end
+                for _,f in ipairs(features) do if found[f.key]==nil and exact(f,k) then found[f.key]=v end end
             end
             local ls=player:FindFirstChild("leaderstats")
             if ls then
@@ -235,46 +244,102 @@ local titan={
             for k,v in pairs(player:GetAttributes()) do put(k,v) end
             return found
         end
-        for i,k in ipairs({"power","wins","rebirth"}) do
-            local card=make("Frame",body,{Position=UDim2.fromOffset(8+(i-1)*145,58),Size=UDim2.fromOffset(138,64),BackgroundColor3=C.panel,BorderSizePixel=0})
-            corner(card,14); stroke(card)
-            label(card,string.upper(k),10,5,118,20,10,C.muted,Enum.Font.GothamBold)
-            fields[k]=label(card,"—",10,24,118,33,21,C.green,Enum.Font.GothamBold)
+        local forbidden={"robux","gamepass","purchase","checkout","buy","shop","store","premium","trade","kauf","zahlung","price"}
+        local function blocked(t)
+            t=string.lower(t or "")
+            for _,w in ipairs(forbidden) do if t:find(w,1,true) then return true end end
+            return utf8.len(t)~=nil and (t:find("r$",1,true)~=nil or t:find("",1,true)~=nil)
         end
-        local status=label(body,"Werte werden gesucht ...",10,128,426,20,11,C.muted)
-        local advice=make("Frame",body,{Position=UDim2.fromOffset(8,151),Size=UDim2.fromOffset(428,48),BackgroundColor3=C.panel,BorderSizePixel=0})
-        corner(advice,12)
-        local steps={
-            {"POWER","Trainiere, um staerker zu werden."},
-            {"WINS","Durchbrich Waende und sammle Wins."},
-            {"EVOLUTION","Schalte staerkere Titanen frei."},
-            {"REBIRTH","Erhoehe deine Multiplikatoren."},
-            {"PETS","Nutze kostenlose Boosts und Belohnungen."}
-        }
-        local n=1
-        local a=label(advice,steps[n][1],10,2,405,18,10,C.green,Enum.Font.GothamBold)
-        local b=label(advice,steps[n][2],10,19,405,23,12,C.white)
-        ctx.button(body,"Tipp wechseln",8,206,208,36,function()
-            n=n%#steps+1; a.Text=steps[n][1]; b.Text=steps[n][2]
+        local function visible(o)
+            local p=o
+            while p and p~=pg do
+                if p:IsA("GuiObject") and not p.Visible then return false end
+                if p:IsA("ScreenGui") and not p.Enabled then return false end
+                if p.Name=="ExperienceChat" or p.Name=="Chat" or p.Name=="BubbleChat" then return false end
+                p=p.Parent
+            end
+            return p==pg
+        end
+        local function uiEvidence()
+            local found={}; local examined=0; local shop=false
+            for _,o in ipairs(pg:GetDescendants()) do
+                examined=examined+1
+                if examined>1600 then break end
+                if not o:IsDescendantOf(gui) and (o:IsA("TextButton") or o:IsA("TextLabel")) and visible(o) then
+                    local t=o.Text
+                    if blocked(t) then shop=true
+                    else
+                        for _,f in ipairs(features) do
+                            if not found[f.key] and (exact(f,t) or exact(f,o.Name)) then found[f.key]=true end
+                        end
+                    end
+                end
+            end
+            return found,shop
+        end
+        local fields,rows={},{}
+        local first,latest,seen={}, {}, {}
+        label(body,"TITAN COMMAND   /   LIVE MONITOR",9,0,420,20,10,C.green,Enum.Font.GothamBold)
+        for i,k in ipairs({"power","wins","rebirth"}) do
+            local card=make("Frame",body,{Position=UDim2.fromOffset(8+(i-1)*145,24),Size=UDim2.fromOffset(138,54),BackgroundColor3=C.panel,BorderSizePixel=0})
+            corner(card,12); stroke(card)
+            label(card,string.upper(k),10,2,118,18,10,C.muted,Enum.Font.GothamBold)
+            fields[k]=label(card,"—",10,19,118,30,20,C.green,Enum.Font.GothamBold)
+        end
+        local state=label(body,"Spielwerte werden gesucht ...",10,81,426,19,11,C.muted)
+        local list=make("ScrollingFrame",body,{
+            Position=UDim2.fromOffset(8,104),Size=UDim2.fromOffset(428,99),BackgroundTransparency=1,
+            BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=C.green,
+            CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,
+            ScrollingDirection=Enum.ScrollingDirection.Y
+        })
+        make("UIListLayout",list,{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder})
+        for i,f in ipairs(features) do
+            local card=make("Frame",list,{Size=UDim2.new(1,-5,0,45),BackgroundColor3=C.panel,BorderSizePixel=0,LayoutOrder=i})
+            corner(card,9)
+            label(card,f.title,9,2,130,19,12,C.white,Enum.Font.GothamBold)
+            local v=label(card,"Nicht erkannt",137,2,270,19,11,C.muted)
+            v.TextXAlignment=Enum.TextXAlignment.Right
+            label(card,f.hint,9,20,398,20,10,C.muted)
+            rows[f.key]=v
+        end
+        ctx.button(body,"Messung reset",8,210,208,33,function()
+            table.clear(first); table.clear(latest); table.clear(seen)
+            state.Text="Messung zurückgesetzt"
         end,pageConnections,C.card)
-        ctx.button(body,"Zur Bibliothek",228,206,208,36,function() renderHub() end,pageConnections,C.green,C.bg)
+        ctx.button(body,"Zur Bibliothek",228,210,208,33,function() renderHub() end,pageConnections,C.green,C.bg)
         local alive=true
         local function refresh()
-            local stats=readStats()
-            local count=0
-            for k,o in pairs(fields) do
-                o.Text=format(stats[k])
-                if stats[k]~=nil then count=count+1 end
+            local stats=localValues()
+            local ui,shop=uiEvidence()
+            local total=0
+            for _,f in ipairs(features) do
+                local k=f.key
+                local value=stats[k]
+                if value~=nil then
+                    if first[k]==nil then first[k]=value end
+                    latest[k]=value
+                    local delta=value-first[k]
+                    rows[k].Text=format(value).."  |  Δ "..(delta>=0 and "+" or "")..format(delta)
+                    rows[k].TextColor3=C.green
+                    total=total+1
+                elseif ui[k] then
+                    seen[k]=true; rows[k].Text="Menü sichtbar"; rows[k].TextColor3=C.cyan
+                    total=total+1
+                elseif seen[k] then rows[k].Text="Menü zuvor erkannt"; rows[k].TextColor3=C.muted
+                else rows[k].Text="Nicht erkannt"; rows[k].TextColor3=C.muted end
+                if fields[k] then fields[k].Text=format(value) end
             end
-            status.Text=count==0 and "Keine passenden lokalen Spielwerte gefunden." or (tostring(count).." / 3 Werte verfuegbar  |  Read-only")
+            state.Text=tostring(total).."/10 erkannt | Nur Beobachtung"..(shop and " | Shop ignoriert" or "")
         end
-        refresh()
+        local ok=pcall(refresh)
+        if not ok then state.Text="Spielwerte derzeit nicht lesbar." end
         local worker=task.spawn(function()
             while alive and not dead do
-                task.wait(1)
-                if not alive or dead or not status.Parent then break end
-                local ok=pcall(refresh)
-                if not ok then status.Text="Werte momentan nicht lesbar." end
+                task.wait(2)
+                if not alive or dead or not state.Parent then break end
+                local success=pcall(refresh)
+                if not success then state.Text="Spielwerte derzeit nicht lesbar." end
             end
         end)
         return function() alive=false; pcall(task.cancel,worker) end
@@ -325,7 +390,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 1"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 2"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
