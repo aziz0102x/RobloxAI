@@ -1,4 +1,4 @@
--- Inxv Hub v3.5 | Mobile-first module launcher
+-- Inxv Hub v3.6 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 5",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 6",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -699,8 +699,8 @@ local titan={
         rebirthBtn.TextSize=12
         ctx.button(farm,"Zum Monitor",156,207,135,34,function() setFarm(false) end,pageConnections,C.card)
         ctx.button(farm,"Zur Bibliothek",296,207,140,34,function() renderHub() end,pageConnections,C.card)
-        local farmBtn=ctx.button(body,"Farm / Lernmodus",8,210,208,33,function() setFarm(true) end,pageConnections,C.green,C.bg)
-        local scanBtn=ctx.button(body,"Power-Scan",224,210,104,33,function()
+        local farmBtn=ctx.button(body,"Farm",8,210,100,33,function() setFarm(true) end,pageConnections,C.green,C.bg)
+        local scanBtn=ctx.button(body,"Power-Scan",113,210,104,33,function()
             local rs=game:GetService("ReplicatedStorage")
             local matches={}
             for _,o in ipairs(rs:GetDescendants()) do
@@ -719,9 +719,70 @@ local titan={
             state.Text="Power-Scan: "..#matches.." Treffer | Konsole öffnen"
         end,pageConnections,C.card)
         scanBtn.TextSize=11
+        local bagTesting=false
+        local bagBtn
+        bagBtn=ctx.button(body,"Bag-Test",222,210,107,33,function()
+            if bagTesting then return end
+            if clickEnabled or rebirthEnabled or farmMode or modal() then
+                state.Text="Bag-Test: erst alle Farm-Modi ausschalten."
+                return
+            end
+            bagTesting=true
+            bagBtn.Text="Prüfe ..."
+            local token=farmToken
+            local function active()
+                return alive and not dead and token==farmToken and not clickEnabled and not rebirthEnabled and not farmMode and not modal()
+            end
+            local function result(t)
+                print("[Inxv] Bag-Test: "..t)
+                if alive and state.Parent then state.Text=t end
+                if alive and bagBtn.Parent then bagBtn.Text="Bag-Test" end
+                bagTesting=false
+            end
+            task.spawn(function()
+                local ok,err=pcall(function()
+                    local candidates=discoverTraining()
+                    if not active() then result("Bag-Test abgebrochen."); return end
+                    local _,_,r=character()
+                    if not r then result("Kein Charakter."); return end
+                    local selected
+                    for _,q in ipairs(candidates) do
+                        if q.free and not q.paid and q.pos and (r.Position-q.pos).Magnitude<=10 then
+                            if not selected or (r.Position-q.pos).Magnitude<(r.Position-selected.pos).Magnitude then selected=q end
+                        end
+                    end
+                    if not selected then result("Bag-Test: kein bestätigter freier Sack in Reichweite."); return end
+                    local rs=game:GetService("ReplicatedStorage")
+                    local folder=rs:FindFirstChild("Remotes")
+                    local event=folder and folder:FindFirstChild("BagClick")
+                    if not event or not event:IsA("RemoteEvent") then result("BagClick nicht gefunden."); return end
+                    local before=localValues().power
+                    if before==nil then result("Power nicht lesbar."); return end
+                    task.wait(1)
+                    local _,_,rr=character()
+                    if not active() or not rr or (rr.Position-selected.pos).Magnitude>10 then result("Bag-Test abgebrochen."); return end
+                    if localValues().power~=before then result("Power steigt bereits. Kein eindeutiger Test möglich."); return end
+                    local fired=pcall(function() event:FireServer() end)
+                    if not fired then result("BagClick-Aufruf fehlgeschlagen."); return end
+                    local deadline=os.clock()+2
+                    repeat
+                        task.wait(0.2)
+                        if not active() then result("Bag-Test abgebrochen."); return end
+                        local now=localValues().power
+                        if now and now>before then
+                            result("BagClick x"..selected.mult..": +"..format(now-before).." Power")
+                            return
+                        end
+                    until os.clock()>=deadline
+                    result("BagClick: kein bestätigter Power-Zuwachs.")
+                end)
+                if not ok then result("Bag-Test Fehler: "..tostring(err):sub(1,70)) end
+            end)
+        end,pageConnections,C.card)
+        bagBtn.TextSize=11
         local backBtn=ctx.button(body,"Bibliothek",334,210,102,33,function() renderHub() end,pageConnections,C.card)
         backBtn.TextSize=11
-        monitorChildren[#monitorChildren+1]=farmBtn; monitorChildren[#monitorChildren+1]=scanBtn; monitorChildren[#monitorChildren+1]=backBtn
+        monitorChildren[#monitorChildren+1]=farmBtn; monitorChildren[#monitorChildren+1]=scanBtn; monitorChildren[#monitorChildren+1]=bagBtn; monitorChildren[#monitorChildren+1]=backBtn
         local function refresh()
             local stats=localValues()
             local ui,shop=uiEvidence()
@@ -1154,7 +1215,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 5"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 6"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
