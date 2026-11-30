@@ -1,4 +1,4 @@
--- Inxv Hub v3.6 | Mobile-first module launcher
+-- Inxv Hub v3.7 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 6",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 7",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -444,7 +444,12 @@ local titan={
             local v=tonumber(raw)
             if v and v>0 and v<=1e9 then return v end
         end
-        local paidTerms={"robux","gamepass","game pass","premium","purchase","paid","buy","kaufen","kauf","shop","vip","golden","goldene","goldentasche","locked","gesperrt","unlock","freischalten","skip"}
+        local paidTerms={"robux","gamepass","game pass","premium","purchase","paid","buy","kaufen","kauf","shop","vip","golden","goldene","goldentasche","skip"}
+        local bagRequirements={[75]=15,[100]=18,[150]=20}
+        local function unlockedText(t)
+            local n=normalize(tostring(t or ""):gsub("<[^>]*>",""))
+            return n=="free" or n=="kostenlos" or n=="gratis" or n=="unlocked" or n=="entsperrt" or n=="freigeschaltet" or n=="✓entsperrt" or n=="✔entsperrt" or n=="✅entsperrt"
+        end
         local function includes(t,terms)
             t=string.lower(tostring(t or ""))
             for _,word in ipairs(terms) do if t:find(word,1,true) then return true end end
@@ -459,7 +464,7 @@ local titan={
                 if includes(obj.Name,paidTerms) then paid=true end
                 for k,v in pairs(obj:GetAttributes()) do
                     local key=normalize(k)
-                    if (key=="free" or key=="isfree") and v==true then free=true end
+                    if (key=="free" or key=="isfree" or key=="unlocked" or key=="isunlocked") and v==true then free=true end
                     if key=="cost" or key=="price" or key=="robuxprice" or key=="robuxcost" then
                         if type(v)=="number" then
                             if v>0 then paid=true elseif v==0 and (key=="cost" or key=="price") then free=true end
@@ -474,7 +479,7 @@ local titan={
                     if ch:IsA("TextLabel") or ch:IsA("TextButton") then
                         local t=string.lower(ch.Text)
                         if includes(t,paidTerms) or t:find("",1,true) then paid=true end
-                        if t=="free" or t=="kostenlos" or t=="gratis" then free=true end
+                        if unlockedText(t) then free=true end
                     end
                 end
                 obj=obj.Parent
@@ -494,6 +499,10 @@ local titan={
             if not c then return {},0,0 end
             local candidates={}; local checked=0
             local all=WS:GetDescendants()
+            for _,o in ipairs(pg:GetDescendants()) do
+                if not o:IsDescendantOf(gui) then all[#all+1]=o end
+            end
+            local rebirths=localValues().rebirth
             local rp=RaycastParams.new(); rp.FilterType=Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances={c}; rp.RespectCanCollide=true
             for _,o in ipairs(all) do
                 checked=checked+1
@@ -507,8 +516,31 @@ local titan={
                             local free,paid=zoneState(o)
                             local af,ap=zoneState(anchor)
                             paid=paid or ap; free=(free or af) and not paid
-                            -- Gold training is conservatively excluded even if a name is translated.
-                            if mult>=50 then paid=true; free=false end
+                            -- Inspect only this bag's own world label, not nearby bags.
+                            local billboard=o:FindFirstAncestorWhichIsA("BillboardGui") or o:FindFirstAncestorWhichIsA("SurfaceGui")
+                            if billboard then
+                                local multiCount=0
+                                for _,d in ipairs(billboard:GetDescendants()) do
+                                    if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible and multiplier(d.Text) then multiCount=multiCount+1 end
+                                end
+                                if multiCount==1 then
+                                    for _,d in ipairs(billboard:GetDescendants()) do
+                                        if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+                                            if unlockedText(d.Text) then free=true end
+                                            if includes(d.Text,paidTerms) or d.Text:find("",1,true) then paid=true end
+                                        end
+                                    end
+                                end
+                            end
+                            local required=bagRequirements[mult]
+                            if mult==300 then paid=true end
+                            if required then
+                                if rebirths~=nil then free=rebirths>=required end
+                            elseif mult~=40 and mult>=50 then
+                                -- Unknown high-tier bags still require explicit confirmation.
+                                free=false
+                            end
+                            free=free and not paid
                             local ground=WS:Raycast(pos+Vector3.new(0,2,0),Vector3.new(0,-45,0),rp)
                             local target=nil
                             if ground and ground.Material~=Enum.Material.Water then
@@ -523,7 +555,7 @@ local titan={
                                     duplicate=true; break
                                 end
                             end
-                            if not duplicate and #candidates<80 then candidates[#candidates+1]={anchor=pos,pos=target,mult=mult,free=free,paid=paid} end
+                            if not duplicate and #candidates<80 then candidates[#candidates+1]={anchor=pos,pos=target,mult=mult,free=free,paid=paid,required=required} end
                         end
                     end
                 end
@@ -580,13 +612,37 @@ local titan={
                         end
                         halt()
                         local before=localValues().power
+                        local chosenMult=selected and selected.mult or 0
                         local chosenName=selected and ("x"..tostring(selected.mult)) or "manueller Platz"
+                        local lastScan=os.clock()
                         message("Training "..chosenName)
                         while alive and token==farmToken do
                             task.wait(3)
                             if not alive or token~=farmToken then return end
                             local _,_,r=character()
-                            if modal() or not r then message("Training unterbrochen."); return end
+                            if modal() then message("Training unterbrochen."); return end
+                            if rebirthBusy or not r then
+                                continue
+                            end
+                            if os.clock()-lastScan>=12 then
+                                lastScan=os.clock()
+                                local upgrades=discoverTraining()
+                                if not alive or token~=farmToken then return end
+                                for _,q in ipairs(upgrades) do
+                                    if q.free and not q.paid and q.pos and q.mult>chosenMult then
+                                        message("Wechsle auf x"..q.mult)
+                                        acquire()
+                                        local reached=walk(q.pos,token)
+                                        halt()
+                                        if not alive or token~=farmToken then return end
+                                        if reached then
+                                            trainingSpot=q.pos; chosenMult=q.mult; chosenName="x"..q.mult
+                                            before=localValues().power
+                                            break
+                                        end
+                                    end
+                                end
+                            end
                             if (r.Position-trainingSpot).Magnitude>8 then
                                 acquire()
                                 local yes,reason=walk(trainingSpot,token)
@@ -745,13 +801,20 @@ local titan={
                     if not active() then result("Bag-Test abgebrochen."); return end
                     local _,_,r=character()
                     if not r then result("Kein Charakter."); return end
+                    local function distance(q,root)
+                        return math.min((root.Position-q.anchor).Magnitude,q.pos and (root.Position-q.pos).Magnitude or math.huge)
+                    end
                     local selected
                     for _,q in ipairs(candidates) do
-                        if q.free and not q.paid and q.pos and (r.Position-q.pos).Magnitude<=10 then
-                            if not selected or (r.Position-q.pos).Magnitude<(r.Position-selected.pos).Magnitude then selected=q end
+                        local dist=distance(q,r)
+                        if dist<=25 then
+                            print(string.format("[Inxv] Sack x%s | %.1f Studs | %s",tostring(q.mult),dist,q.paid and "ausgeschlossen" or q.free and "entsperrt" or "nicht bestätigt"))
+                        end
+                        if q.free and not q.paid and dist<=14 then
+                            if not selected or dist<distance(selected,r) then selected=q end
                         end
                     end
-                    if not selected then result("Bag-Test: kein bestätigter freier Sack in Reichweite."); return end
+                    if not selected then result("Bag-Test: kein entsperrter Sack in Reichweite."); return end
                     local rs=game:GetService("ReplicatedStorage")
                     local folder=rs:FindFirstChild("Remotes")
                     local event=folder and folder:FindFirstChild("BagClick")
@@ -760,7 +823,7 @@ local titan={
                     if before==nil then result("Power nicht lesbar."); return end
                     task.wait(1)
                     local _,_,rr=character()
-                    if not active() or not rr or (rr.Position-selected.pos).Magnitude>10 then result("Bag-Test abgebrochen."); return end
+                    if not active() or not rr or distance(selected,rr)>14 then result("Bag-Test abgebrochen."); return end
                     if localValues().power~=before then result("Power steigt bereits. Kein eindeutiger Test möglich."); return end
                     local fired=pcall(function() event:FireServer() end)
                     if not fired then result("BagClick-Aufruf fehlgeschlagen."); return end
@@ -1215,7 +1278,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 6"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 7"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
