@@ -1,4 +1,4 @@
--- Inxv Hub v1.1 | Mobile-first module launcher
+-- Inxv Hub v2.0 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -24,12 +24,12 @@ if pg:FindFirstChild("OfflineLernKI") then
 end
 
 local C={
-    bg=Color3.fromRGB(13,15,24), panel=Color3.fromRGB(20,24,37),
-    card=Color3.fromRGB(29,34,51), hover=Color3.fromRGB(40,47,69),
-    border=Color3.fromRGB(51,59,83), white=Color3.fromRGB(240,244,255),
-    muted=Color3.fromRGB(153,166,190), purple=Color3.fromRGB(154,113,255),
-    cyan=Color3.fromRGB(72,217,236), green=Color3.fromRGB(110,226,174),
-    red=Color3.fromRGB(255,130,151)
+    bg=Color3.fromRGB(10,13,12), panel=Color3.fromRGB(19,25,22),
+    card=Color3.fromRGB(31,39,34), hover=Color3.fromRGB(44,55,46),
+    border=Color3.fromRGB(62,77,65), white=Color3.fromRGB(237,244,236),
+    muted=Color3.fromRGB(146,164,151), purple=Color3.fromRGB(201,255,111),
+    cyan=Color3.fromRGB(175,220,193), green=Color3.fromRGB(201,255,111),
+    red=Color3.fromRGB(255,142,126)
 }
 local dead=false
 local rootConnections, pageConnections={},{}
@@ -75,7 +75,14 @@ local function button(parent,t,x,y,w,h,fn,scope,bg,fg)
         BorderSizePixel=0,AutoButtonColor=false,Text=t,TextColor3=fg or C.white,
         Font=Enum.Font.GothamBold,TextSize=13
     })
-    corner(b,10)
+    corner(b,12)
+    local press=make("UIScale",b,{Scale=1})
+    bind(b.InputBegan,function(i)
+        if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then tw(press,0.12,{Scale=0.93}) end
+    end,scope)
+    bind(b.InputEnded,function(i)
+        if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then tw(press,0.2,{Scale=1}) end
+    end,scope)
     local normal=bg or C.card
     bind(b.MouseEnter,function() tw(b,0.16,{BackgroundColor3=normal:Lerp(C.white,0.08)}) end,scope)
     bind(b.MouseLeave,function() tw(b,0.16,{BackgroundColor3=normal}) end,scope)
@@ -92,9 +99,10 @@ local shell=make("CanvasGroup",safe,{
     Name="Window",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
     Size=UDim2.fromOffset(470,340),BackgroundColor3=C.bg,BorderSizePixel=0,GroupTransparency=1
 })
-corner(shell,17); stroke(shell,C.border)
+corner(shell,26); stroke(shell,C.border,1)
+make("UIGradient",shell,{Rotation=125,Color=ColorSequence.new(Color3.fromRGB(255,255,255),Color3.fromRGB(135,169,143))})
 local scale=make("UIScale",shell,{Scale=1})
-local accent=make("Frame",shell,{Size=UDim2.new(1,0,0,3),BackgroundColor3=C.white,BorderSizePixel=0})
+local accent=make("Frame",shell,{Position=UDim2.fromOffset(18,0),Size=UDim2.new(1,-36,0,2),BackgroundColor3=C.white,BorderSizePixel=0})
 local gradient=make("UIGradient",accent,{Color=ColorSequence.new({
     ColorSequenceKeypoint.new(0,C.purple),ColorSequenceKeypoint.new(0.5,C.cyan),
     ColorSequenceKeypoint.new(1,C.purple)
@@ -102,15 +110,15 @@ local gradient=make("UIGradient",accent,{Color=ColorSequence.new({
 local shine=TS:Create(gradient,TweenInfo.new(2.8,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(0.65,0)})
 shine:Play()
 local head=make("Frame",shell,{Size=UDim2.new(1,0,0,68),BackgroundTransparency=1,Active=true})
-local logo=make("Frame",head,{Position=UDim2.fromOffset(16,14),Size=UDim2.fromOffset(40,40),BackgroundColor3=C.purple,BorderSizePixel=0})
-corner(logo,12)
-make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,C.cyan)})
-local logoText=label(logo,"IX",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
+local logo=make("Frame",head,{Position=UDim2.fromOffset(16,14),Size=UDim2.fromOffset(40,40),BackgroundColor3=C.purple,BorderSizePixel=0,Rotation=-6})
+corner(logo,15)
+make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.fromRGB(136,214,115))})
+local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"MODULE LAUNCHER  /  V1.1",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
-local footer=label(shell,"LOCAL  /  FREE  /  NO PURCHASE ACTIONS",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
+local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
 local minBtn,closeBtn
 local function viewport()
@@ -156,13 +164,13 @@ end)
 bind(UIS.InputEnded,function(i) if i==drag then drag=nil end end)
 local function toggleMin()
     minimized=not minimized
-    minBtn.Text=minimized and "+" or "-"
+    minBtn.Text=minimized and "+" or "−"
     body.Visible=not minimized; footer.Visible=not minimized
     fit()
-    tw(shell,0.28,{Size=UDim2.fromOffset(470,minimized and 68 or 340),Position=UDim2.fromScale(0.5,0.5)})
+    tw(shell,0.28,{Size=UDim2.fromOffset(470,minimized and 68 or 340),Position=minimized and UDim2.fromScale(0.5,0.16) or UDim2.fromScale(0.5,0.5)})
 end
-minBtn=button(head,"-",365,17,38,34,toggleMin,rootConnections,C.card)
-closeBtn=button(head,"X",410,17,44,34,function() unloadHub(false) end,rootConnections,Color3.fromRGB(62,34,50),C.red)
+minBtn=button(head,"−",365,17,38,34,toggleMin,rootConnections,C.card)
+closeBtn=button(head,"×",410,17,44,34,function() unloadHub(false) end,rootConnections,Color3.fromRGB(49,32,30),C.red)
 local function clearPage()
     if activeCleanup then pcall(activeCleanup); activeCleanup=nil end
     disconnect(pageConnections)
@@ -185,7 +193,7 @@ bind(gui.Destroying,function() unloadHub(true) end)
 local modules={}
 local function supported(m) return m.demo==true or (m.places and m.places[game.PlaceId]==true) end
 local demo={
-    id="interface-demo",title="Interface-Demo",description="Design und Modulwechsel testen",demo=true,
+    id="interface-demo",title="The Lab",description="Interaktive Design-Demo",demo=true,
     build=function(ctx)
         label(ctx.body,"MODUL / DESIGN TEST",10,4,420,18,11,C.cyan,Enum.Font.GothamBold)
         label(ctx.body,"Dein Spiel-Script",10,28,420,32,24,C.white,Enum.Font.GothamBold)
@@ -228,36 +236,62 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="MODULE LAUNCHER  /  V1.1"
-        label(body,"SPIELAUSWAHL",10,1,426,18,11,C.cyan,Enum.Font.GothamBold)
-        label(body,"Waehle dein Spiel",10,22,426,29,22,C.white,Enum.Font.GothamBold)
-        label(body,"Place ID: "..tostring(game.PlaceId).."  |  "..#modules.." Spielmodule",10,54,426,20,12,C.muted)
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2"
+        local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
+        corner(hero,18); stroke(hero,C.border)
+        make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
+        local dot=make("Frame",hero,{Position=UDim2.fromOffset(13,14),Size=UDim2.fromOffset(6,6),BackgroundColor3=C.green,BorderSizePixel=0})
+        corner(dot,8)
+        label(hero,"SYSTEM READY",25,7,225,20,10,C.green,Enum.Font.GothamBold)
+        label(hero,"Find your game.",13,29,280,34,25,C.white,Enum.Font.GothamBlack)
+        label(hero,"Deine Bibliothek. Dein Spiel.",14,66,260,24,12,C.muted)
+        -- Decorative orbital rings, lightweight independent of frame rate.
+        local orbit=make("Frame",hero,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromOffset(360,52),Size=UDim2.fromOffset(104,104),BackgroundTransparency=1,Rotation=-20})
+        for i=1,3 do
+            local ring=make("Frame",orbit,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(28+i*24,12+i*18),BackgroundTransparency=1,Rotation=i*35})
+            corner(ring,100); local line=stroke(ring,C.green,1); line.Transparency=0.35+i*0.12
+        end
+        local core=make("Frame",orbit,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(24,24),BackgroundColor3=C.green,BorderSizePixel=0,Rotation=45})
+        corner(core,6)
+        local pulse=TS:Create(core,TweenInfo.new(1.5,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{BackgroundTransparency=0.5})
+        pulse:Play()
+        local spin=TS:Create(orbit,TweenInfo.new(14,Enum.EasingStyle.Linear,Enum.EasingDirection.InOut,-1,false),{Rotation=340})
+        spin:Play()
+        activeCleanup=function() pulse:Cancel(); spin:Cancel() end
+        label(body,"LIBRARY",9,114,160,20,11,C.muted,Enum.Font.GothamBold)
+        local countLabel=label(body,string.format("%02d  MODULES",#modules),300,114,135,20,10,C.green,Enum.Font.GothamBold)
+        countLabel.TextXAlignment=Enum.TextXAlignment.Right
         local list=make("ScrollingFrame",body,{
-            Position=UDim2.fromOffset(8,84),Size=UDim2.fromOffset(430,158),
+            Position=UDim2.fromOffset(5,139),Size=UDim2.fromOffset(436,107),
             BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
-            ScrollBarImageColor3=C.purple,CanvasSize=UDim2.fromOffset(0,0),
+            ScrollBarImageColor3=C.green,CanvasSize=UDim2.fromOffset(0,0),
             AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y
         })
         make("UIListLayout",list,{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder})
         local function row(m,order)
             local available=supported(m)
-            local r=make("Frame",list,{Size=UDim2.new(1,-5,0,65),BackgroundColor3=C.panel,BorderSizePixel=0,LayoutOrder=order})
-            corner(r,12); stroke(r)
-            label(r,m.title,12,7,276,25,15,C.white,Enum.Font.GothamBold)
-            label(r,m.description or "",12,31,276,22,11,C.muted)
-            button(r,available and "OEFFNEN  >" or "ANDERES SPIEL",291,15,124,35,
-                function() if available then openModule(m) end end,pageConnections,
-                available and C.purple or C.card,available and C.bg or C.muted)
-        end
-        if #modules==0 then
-            local empty=make("Frame",list,{Size=UDim2.new(1,-5,0,66),BackgroundColor3=C.panel,BorderSizePixel=0,LayoutOrder=0})
-            corner(empty,12); stroke(empty)
-            label(empty,"Noch keine Spielmodule",12,7,399,23,15,C.white,Enum.Font.GothamBold)
-            label(empty,"Weitere Spiele erscheinen hier nach der Entwicklung.",12,32,399,22,11,C.muted)
+            local r=make("Frame",list,{Size=UDim2.new(1,-5,0,76),BackgroundColor3=C.panel,BorderSizePixel=0,LayoutOrder=order})
+            corner(r,16); stroke(r)
+            local art=make("Frame",r,{Position=UDim2.fromOffset(9,9),Size=UDim2.fromOffset(58,58),BackgroundColor3=C.card,BorderSizePixel=0,ClipsDescendants=true})
+            corner(art,12)
+            make("UIGradient",art,{Rotation=45,Color=ColorSequence.new(C.green,C.muted)})
+            local letter=label(art,m.demo and "X" or string.upper(string.sub(m.title,1,1)),0,0,58,58,29,C.white,Enum.Font.GothamBlack)
+            letter.TextXAlignment=Enum.TextXAlignment.Center
+            label(r,m.demo and "PREVIEW" or (available and "AVAILABLE" or "NOT IN THIS GAME"),79,6,232,16,9,available and C.green or C.muted,Enum.Font.GothamBold)
+            label(r,m.title,79,23,257,24,17,C.white,Enum.Font.GothamBold)
+            label(r,m.description or "",79,48,242,18,11,C.muted)
+            button(r,available and ">" or "–",361,17,52,42,function() if available then openModule(m) end end,pageConnections,available and C.green or C.card,available and C.bg or C.muted)
         end
         for i,m in ipairs(modules) do row(m,i) end
         row(demo,#modules+1)
+        if #modules==0 then
+            local empty=make("Frame",list,{Size=UDim2.new(1,-5,0,26),BackgroundTransparency=1,LayoutOrder=1000})
+            label(empty,"Neue Spielmodule erscheinen hier.",10,0,410,22,11,C.muted)
+        end
     end)
 end
 renderHub()
+local targetScale=scale.Scale
+scale.Scale=targetScale*0.88
+tw(scale,0.4,{Scale=targetScale})
 tw(shell,0.4,{GroupTransparency=0})
