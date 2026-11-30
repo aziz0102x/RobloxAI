@@ -1,4 +1,4 @@
--- Inxv Hub v5.3 | Mobile-first module launcher
+-- Inxv Hub v5.4 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 3   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 5 . 4   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -320,6 +320,8 @@ local titan={
         local rebirthEpoch=0
         local rebirthBusy=false
         local rebirthCount=0
+        local auraEnabled=false
+        local auraBtn
         local speedRecord=nil
         local function restoreSpeed()
             local rec=speedRecord; speedRecord=nil
@@ -385,10 +387,18 @@ local titan={
                 rebirthBtn.TextColor3=v and C.green or C.white
             end
         end
+        local function setAura(v)
+            auraEnabled=v
+            if auraBtn and auraBtn.Parent then
+                auraBtn.Text=v and "KILLAURA: AN" or "KILLAURA: AUS"
+                auraBtn.TextColor3=v and C.green or C.white
+            end
+        end
         local function stopFarm(t,keepSpeed)
             if not keepSpeed then
                 setClick(false)
                 setRebirth(false)
+                setAura(false)
                 speedEnabled=false; restoreSpeed()
                 if speedBtn and speedBtn.Parent then speedBtn.Text="SPEED x3: AUS"; speedBtn.TextColor3=C.white end
             end
@@ -689,15 +699,22 @@ local titan={
             main.Visible=not v; routePage.Visible=v
         end
         label(main,"AUTOMATIK",9,111,420,15,10,C.muted,Enum.Font.GothamBold)
-        clickBtn=ctx.button(main,"SERVERCLICK: AUS",8,130,208,36,function()
+        clickBtn=ctx.button(main,"SERVERCLICK: AUS",8,130,138,36,function()
             setClick(not clickEnabled)
             clickCount=0
             message(clickEnabled and "Prüfe Click-Event ..." or "ServerClick aus.")
         end,pageConnections,C.card)
-        rebirthBtn=ctx.button(main,"REBIRTH: AUS",228,130,208,36,function()
+        rebirthBtn=ctx.button(main,"REBIRTH: AUS",154,130,136,36,function()
             setRebirth(not rebirthEnabled)
             message(rebirthEnabled and "Warte auf 100% Wiedergeburt." or "Auto Rebirth aus.")
         end,pageConnections,C.card)
+        clickBtn.TextSize=11
+        rebirthBtn.TextSize=11
+        auraBtn=ctx.button(main,"KILLAURA: AUS",298,130,138,36,function()
+            setAura(not auraEnabled)
+            message(auraEnabled and "KillAura: normale Angriffe auf sichtbare Gegner." or "KillAura aus.")
+        end,pageConnections,C.card)
+        auraBtn.TextSize=11
         speedBtn=ctx.button(main,"SPEED x3: AUS",8,172,208,36,function()
             speedEnabled=not speedEnabled
             if speedEnabled then
@@ -1190,9 +1207,102 @@ local titan={
                 end
             end
         end)
+        -- Use ordinary combat input only; no unverified combat remotes or damage values.
+        local function auraTarget(c,r)
+            local cam=WS.CurrentCamera
+            if not cam then return nil end
+            local radius=math.clamp(math.max(r.Size.X,r.Size.Z)*0.5+20,20,45)
+            local closest,point,best=nil,nil,radius
+            local ray=RaycastParams.new()
+            ray.FilterType=Enum.RaycastFilterType.Exclude
+            ray.FilterDescendantsInstances={c}
+            for _,other in ipairs(Players:GetPlayers()) do
+                if other~=player and (player.Neutral or other.Neutral or player.Team~=other.Team) then
+                    local oc=other.Character
+                    local oh=oc and oc:FindFirstChildOfClass("Humanoid")
+                    local root=oc and oc:FindFirstChild("HumanoidRootPart")
+                    if root and oh and oh.Health>0 and not oc:FindFirstChildOfClass("ForceField") then
+                        local d=(root.Position-r.Position).Magnitude
+                        if d<=best then
+                            local aim=oc:FindFirstChild("Head") or root
+                            local p,onScreen=cam:WorldToScreenPoint(aim.Position)
+                            if onScreen and p.Z>0 then
+                                local hit=WS:Raycast(cam.CFrame.Position,aim.Position-cam.CFrame.Position,ray)
+                                if not hit or hit.Instance:IsDescendantOf(oc) then
+                                    closest=other; point=Vector2.new(p.X,p.Y); best=d
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return closest,point
+        end
+        local function auraTap(p)
+            if not p then return false end
+            local ok,hits=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return false end
+            for _,o in ipairs(hits) do
+                if visible(o) and (o:IsDescendantOf(gui) or o:IsA("GuiButton") or o:IsA("TextBox") or o.Active) then return false end
+            end
+            local got,area=pcall(function() return GS:GetInsetArea(Enum.ScreenInsets.None) end)
+            if not got or typeof(area)~="Rect" or area.Width<=0 or area.Height<=0 then return false end
+            local pos=p-area.Min
+            -- Avoid system bars and screen edges.
+            if pos.X<area.Width*0.12 or pos.X>area.Width*0.88 or pos.Y<area.Height*0.18 or pos.Y>area.Height*0.85 then return false end
+            local coreOK,coreHits=pcall(function() return game:GetService("CoreGui"):GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if coreOK then
+                for _,o in ipairs(coreHits) do
+                    if o:IsA("GuiButton") and o.Visible then return false end
+                end
+            else return false end
+            local vimOK,vim=pcall(function() return game:GetService("VirtualInputManager") end)
+            if not vimOK or not vim then return false end
+            local x,y=math.floor(pos.X+0.5),math.floor(pos.Y+0.5)
+            local sent=pcall(function()
+                vim:SendMouseButtonEvent(x,y,0,true,game,0)
+                vim:SendMouseButtonEvent(x,y,0,false,game,0)
+            end)
+            if not sent then pcall(function() vim:SendMouseButtonEvent(x,y,0,false,game,0) end) end
+            return sent
+        end
+        local auraWorker=task.spawn(function()
+            local nextNotice=0
+            while alive and not dead do
+                task.wait(0.25)
+                if not alive or dead then break end
+                if auraEnabled and not rebirthBusy and not modal() and not UIS:GetFocusedTextBox() then
+                    local ok,err=pcall(function()
+                        local c,h,r=character()
+                        if not c or c:FindFirstChildOfClass("ForceField") or player:GetAttribute("TrainingBag") then return end
+                        local target,p=auraTarget(c,r)
+                        if not target then return end
+                        local tool=c:FindFirstChildOfClass("Tool")
+                        local attacked=false
+                        if tool and tool.Enabled and not blocked(tool.Name) then
+                            local n=normalize(tool.Name)
+                            if n:find("sword",1,true) or n:find("punch",1,true) or n:find("combat",1,true) or n:find("weapon",1,true) then
+                                attacked=pcall(function() tool:Activate() end)
+                            end
+                        elseif minimized then
+                            attacked=auraTap(p)
+                        end
+                        if os.clock()>=nextNotice then
+                            print("[Inxv] KillAura: "..(attacked and "normaler Angriffsinput" or "kein sicherer Angriffsinput").." | "..target.Name)
+                            nextNotice=os.clock()+3
+                        end
+                    end)
+                    if not ok then
+                        setAura(false)
+                        warn("[Inxv] KillAura: "..tostring(err))
+                        message("KillAura gestoppt. Console prüfen.")
+                    end
+                end
+            end
+        end)
         return function()
             alive=false; stopFarm()
-            pcall(task.cancel,worker); pcall(task.cancel,speedWorker); pcall(task.cancel,clickWorker); pcall(task.cancel,rebirthWorker)
+            pcall(task.cancel,worker); pcall(task.cancel,speedWorker); pcall(task.cancel,clickWorker); pcall(task.cancel,rebirthWorker); pcall(task.cancel,auraWorker)
         end
     end
 }
@@ -1216,13 +1326,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 3   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 5 . 4   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 3   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 4   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
