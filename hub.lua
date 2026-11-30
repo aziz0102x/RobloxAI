@@ -1,4 +1,4 @@
--- Inxv Hub v4.5 | Mobile-first module launcher
+-- Inxv Hub v5.0 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -26,12 +26,12 @@ if pg:FindFirstChild("OfflineLernKI") then
 end
 
 local C={
-    bg=Color3.fromRGB(10,13,12), panel=Color3.fromRGB(19,25,22),
-    card=Color3.fromRGB(31,39,34), hover=Color3.fromRGB(44,55,46),
-    border=Color3.fromRGB(62,77,65), white=Color3.fromRGB(237,244,236),
-    muted=Color3.fromRGB(146,164,151), purple=Color3.fromRGB(201,255,111),
-    cyan=Color3.fromRGB(175,220,193), green=Color3.fromRGB(201,255,111),
-    red=Color3.fromRGB(255,142,126)
+    bg=Color3.fromRGB(15,19,24), panel=Color3.fromRGB(23,30,37),
+    card=Color3.fromRGB(34,44,51), hover=Color3.fromRGB(47,59,67),
+    border=Color3.fromRGB(55,70,77), white=Color3.fromRGB(241,246,249),
+    muted=Color3.fromRGB(157,174,185), purple=Color3.fromRGB(170,245,130),
+    cyan=Color3.fromRGB(119,221,209), green=Color3.fromRGB(170,245,130),
+    red=Color3.fromRGB(255,142,142)
 }
 local dead=false
 local rootConnections, pageConnections={},{}
@@ -101,8 +101,8 @@ local shell=make("CanvasGroup",safe,{
     Name="Window",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
     Size=UDim2.fromOffset(470,340),BackgroundColor3=C.bg,BorderSizePixel=0,GroupTransparency=1
 })
-corner(shell,26); stroke(shell,C.border,1)
-make("UIGradient",shell,{Rotation=125,Color=ColorSequence.new(Color3.fromRGB(255,255,255),Color3.fromRGB(135,169,143))})
+corner(shell,18); stroke(shell,C.border,1)
+make("UIGradient",shell,{Rotation=125,Color=ColorSequence.new(Color3.fromRGB(255,255,255),Color3.fromRGB(222,231,238))})
 local scale=make("UIScale",shell,{Scale=1})
 local accent=make("Frame",shell,{Position=UDim2.fromOffset(18,0),Size=UDim2.new(1,-36,0,2),BackgroundColor3=C.white,BorderSizePixel=0})
 local gradient=make("UIGradient",accent,{Color=ColorSequence.new({
@@ -112,15 +112,15 @@ local gradient=make("UIGradient",accent,{Color=ColorSequence.new({
 local shine=TS:Create(gradient,TweenInfo.new(2.8,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(0.65,0)})
 shine:Play()
 local head=make("Frame",shell,{Size=UDim2.new(1,0,0,68),BackgroundTransparency=1,Active=true})
-local logo=make("Frame",head,{Position=UDim2.fromOffset(16,14),Size=UDim2.fromOffset(40,40),BackgroundColor3=C.purple,BorderSizePixel=0,Rotation=-6})
-corner(logo,15)
+local logo=make("Frame",head,{Position=UDim2.fromOffset(16,14),Size=UDim2.fromOffset(40,40),BackgroundColor3=C.purple,BorderSizePixel=0,Rotation=0})
+corner(logo,12)
 make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.fromRGB(136,214,115))})
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
-local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 4 . 5",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
+local subtitle=label(head,"V 5 . 0   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
-local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
+local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
 local minBtn,closeBtn
 local function viewport()
@@ -131,7 +131,7 @@ local function viewport()
 end
 local function fit()
     local v=viewport()
-    scale.Scale=math.clamp(math.min(0.83,(v.X-32)/470,(v.Y-40)/340),0.1,0.83)
+    scale.Scale=math.clamp(math.min(1,(v.X-24)/470,(v.Y-26)/340),0.1,0.83)
 end
 fit()
 local cameraConnection
@@ -286,51 +286,19 @@ local titan={
             end
             return p==pg
         end
-        local function uiEvidence()
-            local found={}; local examined=0; local shop=false
-            for _,o in ipairs(pg:GetDescendants()) do
-                examined=examined+1
-                if examined>1600 then break end
-                if not o:IsDescendantOf(gui) and (o:IsA("TextButton") or o:IsA("TextLabel")) and visible(o) then
-                    local t=o.Text
-                    if blocked(t) then shop=true
-                    else
-                        for _,f in ipairs(features) do
-                            if not found[f.key] and (exact(f,t) or exact(f,o.Name)) then found[f.key]=true end
-                        end
-                    end
-                end
-            end
-            return found,shop
-        end
-        local fields,rows={},{}
-        local first,latest,seen={}, {}, {}
-        label(body,"TITAN COMMAND   /   LIVE MONITOR",9,0,420,20,10,C.green,Enum.Font.GothamBold)
+        local fields={}
+        local main=make("Frame",body,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
         for i,k in ipairs({"power","wins","rebirth"}) do
-            local card=make("Frame",body,{Position=UDim2.fromOffset(8+(i-1)*145,24),Size=UDim2.fromOffset(138,54),BackgroundColor3=C.panel,BorderSizePixel=0})
-            corner(card,12); stroke(card)
-            label(card,string.upper(k),10,2,118,18,10,C.muted,Enum.Font.GothamBold)
-            fields[k]=label(card,"—",10,19,118,30,20,C.green,Enum.Font.GothamBold)
+            local tile=make("Frame",main,{Position=UDim2.fromOffset(8+(i-1)*145,3),Size=UDim2.fromOffset(138,56),BackgroundColor3=C.panel,BorderSizePixel=0})
+            corner(tile,11); stroke(tile)
+            label(tile,string.upper(k),10,4,118,17,10,C.muted,Enum.Font.GothamBold)
+            fields[k]=label(tile,"—",10,22,118,28,22,k=="power" and C.green or C.white,Enum.Font.GothamBold)
         end
-        local state=label(body,"Spielwerte werden gesucht ...",10,81,426,19,11,C.muted)
-        local list=make("ScrollingFrame",body,{
-            Position=UDim2.fromOffset(8,104),Size=UDim2.fromOffset(428,99),BackgroundTransparency=1,
-            BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=C.green,
-            CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,
-            ScrollingDirection=Enum.ScrollingDirection.Y
-        })
-        make("UIListLayout",list,{Padding=UDim.new(0,5),SortOrder=Enum.SortOrder.LayoutOrder})
-        for i,f in ipairs(features) do
-            local card=make("Frame",list,{Size=UDim2.new(1,-5,0,45),BackgroundColor3=C.panel,BorderSizePixel=0,LayoutOrder=i})
-            corner(card,9)
-            label(card,f.title,9,2,130,19,12,C.white,Enum.Font.GothamBold)
-            local v=label(card,"Nicht erkannt",137,2,270,19,11,C.muted)
-            v.TextXAlignment=Enum.TextXAlignment.Right
-            label(card,f.hint,9,20,398,20,10,C.muted)
-            rows[f.key]=v
-        end
+        local rateLabel=label(main,"POWER/S  —",9,65,210,18,12,C.cyan,Enum.Font.GothamBold)
+        local bagLabel=label(main,"TRAINING  —",224,65,212,18,11,C.muted,Enum.Font.GothamMedium)
+        bagLabel.TextXAlignment=Enum.TextXAlignment.Right
+        local state=label(main,"Bereit",9,86,427,19,11,C.muted)
         local alive=true
-        local farmOpen=false
         local farmWorker, farmMode=nil,nil
         local farmToken=0
         local controls=nil
@@ -392,9 +360,11 @@ local titan={
             end)
             if ok and c then controls=c; controlLocked=pcall(function() c:Disable() end) end
         end
-        local farmStatus
+        local farmStatus=state
+        local routeStatus
         local function message(t)
             if farmStatus and farmStatus.Parent then farmStatus.Text=t end
+            if routeStatus and routeStatus.Parent then routeStatus.Text=t end
         end
         local function setClick(v)
             clickEnabled=v
@@ -714,241 +684,77 @@ local titan={
                 end
             end)
         end
-        local monitorChildren={}
-        for _,o in ipairs(body:GetChildren()) do monitorChildren[#monitorChildren+1]=o end
-        local farm=make("Frame",body,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false})
-        label(farm,"TITAN COMMAND / ROUTEN-LERNMODUS",9,0,420,20,10,C.green,Enum.Font.GothamBold)
-        local pointsLabel=label(farm,"Auto-Scan bereit | Wandpunkte: 0",9,25,420,24,14,C.white,Enum.Font.GothamBold)
-        farmStatus=label(farm,"Auto Power sucht kostenlose Plätze.",9,53,420,24,12,C.muted)
-        local function updatePoints()
-            pointsLabel.Text="Training: "..(trainingSpot and "gemerkt" or "—").." | Wandpunkte: "..#route
+        local routePage=make("Frame",body,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false})
+        local function setRoute(v)
+            main.Visible=not v; routePage.Visible=v
         end
-        ctx.button(farm,"Plätze scannen",8,83,208,34,function()
-            if farmMode then return end
-            stopFarm(nil,true)
-            local token=farmToken
-            farmMode="scan"
-            farmWorker=task.spawn(function()
-                local ok,err=pcall(function()
-                    message("Scanne Trainingsplätze ...")
-                    local candidates,n,unknown=discoverTraining()
-                    if not alive or token~=farmToken then return end
-                    trainingReport=string.format("%d erkannt | %d frei | %d unklar",#candidates,n,unknown)
-                    pointsLabel.Text=trainingReport
-                    local best="—"
-                    for _,q in ipairs(candidates) do if q.free and q.pos and not q.paid then best="x"..tostring(q.mult); break end end
-                    message("Bester bestätigter Platz: "..best)
-                end)
-                if token==farmToken then
-                    farmMode=nil; farmWorker=nil
-                    if not ok then message("Scan: "..tostring(err):sub(1,70)) end
-                end
-            end)
+        label(main,"AUTOMATIK",9,111,420,15,10,C.muted,Enum.Font.GothamBold)
+        clickBtn=ctx.button(main,"SERVERCLICK: AUS",8,130,208,36,function()
+            setClick(not clickEnabled)
+            clickCount=0
+            message(clickEnabled and "Prüfe Click-Event ..." or "ServerClick aus.")
         end,pageConnections,C.card)
-        ctx.button(farm,"Wandpunkt hinzufügen",228,83,208,34,function()
-            if farmMode then return end
-            local _,_,r=character()
-            if r and #route<32 then
-                if #route==0 or (r.Position-route[#route]).Magnitude>=5 then
-                    route[#route+1]=r.Position; updatePoints(); message("Wandpunkt gemerkt (Sitzung).")
-                else message("Mindestens 5 Studs Abstand.") end
-            end
+        rebirthBtn=ctx.button(main,"REBIRTH: AUS",228,130,208,36,function()
+            setRebirth(not rebirthEnabled)
+            message(rebirthEnabled and "Warte auf 100% Wiedergeburt." or "Auto Rebirth aus.")
         end,pageConnections,C.card)
-        ctx.button(farm,"Auto Power",8,123,208,34,function() beginFarm("power") end,pageConnections,C.green,C.bg)
-        ctx.button(farm,"Wandroute starten",228,123,208,34,function() beginFarm("wins") end,pageConnections,C.green,C.bg)
-        speedBtn=ctx.button(farm,"SPEED x3: AUS",8,163,101,34,function()
+        speedBtn=ctx.button(main,"SPEED x3: AUS",8,172,208,36,function()
             speedEnabled=not speedEnabled
             if speedEnabled then
                 local _,h=character()
                 applySpeed(h)
-                if speedRecord then
-                    message(string.format("Speed x3: %.1f -> %.1f",speedRecord.base,speedRecord.target))
-                else
-                    speedEnabled=false; restoreSpeed(); message("Tempo nicht verfügbar.")
-                end
-            else
-                restoreSpeed(); message("Normales Lauftempo.")
-            end
+                if speedRecord then message("Speed x3 aktiv.")
+                else speedEnabled=false; restoreSpeed(); message("Tempo nicht verfügbar.") end
+            else restoreSpeed(); message("Normales Lauftempo.") end
             speedBtn.Text=speedEnabled and "SPEED x3: AN" or "SPEED x3: AUS"
             speedBtn.TextColor3=speedEnabled and C.green or C.white
         end,pageConnections,C.card)
-        clickBtn=ctx.button(farm,"SERVERCLICK: AUS",114,163,116,34,function()
-            setClick(not clickEnabled)
-            clickCount=0
-            if clickEnabled then message("Suche eindeutiges Click-Event ...")
-            else message("ServerClick aus.") end
+        local autoBtn=ctx.button(main,"AUTO POWER",228,172,208,36,function()
+            if farmMode=="power" then stopFarm("Auto Power gestoppt.",true)
+            else beginFarm("power") end
         end,pageConnections,C.card)
-        clickBtn.TextSize=11
-        ctx.button(farm,"STOP",235,163,75,34,function() stopFarm() end,pageConnections,C.card)
-        ctx.button(farm,"Route löschen",315,163,121,34,function()
-            stopFarm(); table.clear(route); updatePoints(); message("Wandroute gelöscht.")
-        end,pageConnections,C.card)
-        local function setFarm(v)
-            farmOpen=v; farm.Visible=v
-            for _,o in ipairs(monitorChildren) do if o:IsA("GuiObject") then o.Visible=not v end end
+        ctx.button(main,"STOP",8,217,138,32,function() stopFarm() end,pageConnections,Color3.fromRGB(70,38,43),C.red)
+        ctx.button(main,"Wandroute",154,217,136,32,function() setRoute(true) end,pageConnections,C.card)
+        ctx.button(main,"Bibliothek",298,217,138,32,function() renderHub() end,pageConnections,C.card)
+        label(routePage,"WANDROUTE",9,4,420,24,17,C.white,Enum.Font.GothamBold)
+        local pointsLabel=label(routePage,"0 Wegpunkte",9,34,426,23,13,C.green,Enum.Font.GothamBold)
+        routeStatus=label(routePage,"Markiere die gewünschten Wandpositionen.",9,65,426,25,12,C.muted)
+        local function updatePoints()
+            pointsLabel.Text=tostring(#route).." Wegpunkte"
         end
-        rebirthBtn=ctx.button(farm,"REBIRTH: AUS",8,207,143,34,function()
-            setRebirth(not rebirthEnabled)
-            message(rebirthEnabled and "Auto Rebirth: warte auf 100%." or "Auto Rebirth aus.")
+        ctx.button(routePage,"Wandpunkt hinzufügen",8,103,208,42,function()
+            if farmMode then return end
+            local _,_,r=character()
+            if r and #route<32 then
+                if #route==0 or (r.Position-route[#route]).Magnitude>=5 then
+                    route[#route+1]=r.Position; updatePoints(); message("Wandpunkt gespeichert.")
+                else message("Mindestens 5 Studs Abstand.") end
+            end
         end,pageConnections,C.card)
-        rebirthBtn.TextSize=12
-        ctx.button(farm,"Zum Monitor",156,207,135,34,function() setFarm(false) end,pageConnections,C.card)
-        ctx.button(farm,"Zur Bibliothek",296,207,140,34,function() renderHub() end,pageConnections,C.card)
-        local farmBtn=ctx.button(body,"Farm",8,210,100,33,function() setFarm(true) end,pageConnections,C.green,C.bg)
-        local scanBtn=ctx.button(body,"Power-Scan",113,210,104,33,function()
-            local rs=game:GetService("ReplicatedStorage")
-            local matches={}
-            for _,o in ipairs(rs:GetDescendants()) do
-                if o:IsA("RemoteEvent") or o:IsA("RemoteFunction") then
-                    local n=normalize(o.Name)
-                    local full=o:GetFullName()
-                    if not blocked(full) and (n:find("power",1,true) or n:find("strength",1,true) or n:find("train",1,true) or n:find("click",1,true) or n:find("tap",1,true)) then
-                        matches[#matches+1]=o.ClassName.." | "..full
-                    end
-                end
-            end
-            table.sort(matches)
-            print("[Inxv] Power-Scan (read only): "..#matches.." Treffer")
-            for i=1,math.min(#matches,50) do print("[Inxv] "..matches[i]) end
-            if #matches>50 then print("[Inxv] Ausgabe auf 50 Treffer begrenzt.") end
-            state.Text="Power-Scan: "..#matches.." Treffer | Konsole öffnen"
+        local routeBtn=ctx.button(routePage,"Route starten",228,103,208,42,function()
+            if farmMode=="wins" then stopFarm("Route gestoppt.",true)
+            else beginFarm("wins") end
+        end,pageConnections,C.green,C.bg)
+        ctx.button(routePage,"Route löschen",8,153,208,42,function()
+            stopFarm(nil,true); table.clear(route); updatePoints(); message("Wandroute gelöscht.")
         end,pageConnections,C.card)
-        scanBtn.TextSize=11
-        local bagTesting=false
-        local bagBtn
-        local bagResult=nil
-        local spawnSample=nil
-        local function trainingField(name)
-            local n=normalize(name)
-            for _,word in ipairs({"bag","sack","training","train","punch","boxing","workout","multiplier","kraftbonus"}) do
-                if n:find(word,1,true) then return true end
-            end
-            return false
-        end
-        local function collectTrainingState()
-            local out={}
-            local c,h,r=character()
-            if not c then return out end
-            local function record(path,value)
-                local t=type(value)
-                if t=="boolean" or t=="number" then out[path]=tostring(value)
-                elseif t=="string" and #value<=64 and not blocked(value) then out[path]=value end
-            end
-            local function inspect(o,path)
-                for k,v in pairs(o:GetAttributes()) do
-                    if trainingField(k) and not blocked(k) then record(path.."."..k,v) end
-                end
-                if o:IsA("ValueBase") and trainingField(o.Name) and not blocked(o.Name) then
-                    local ok,v=pcall(function() return o.Value end)
-                    if ok then record(path,v) end
-                end
-            end
-            inspect(player,"Player")
-            inspect(c,"Character"); inspect(h,"Humanoid"); inspect(r,"Root")
-            for _,entry in ipairs({{player,"Player"},{c,"Character"}}) do
-                local count=0
-                for _,o in ipairs(entry[1]:GetDescendants()) do
-                    if o:IsA("ValueBase") or o:IsA("Folder") or o:IsA("Configuration") then
-                        count=count+1
-                        if count>400 then break end
-                        local path=entry[2].."."..o.Name
-                        inspect(o,path)
-                    end
-                end
-            end
-            return out
-        end
-        bagBtn=ctx.button(body,"Bag-Check",222,210,107,33,function()
-            if bagTesting then return end
-            if clickEnabled or rebirthEnabled or farmMode or modal() then
-                bagResult="Bag-Check: erst Farm-Modi ausschalten."
-                state.Text=bagResult; return
-            end
-            bagTesting=true
-            local phase=spawnSample and "Training" or "Spawn"
-            bagBtn.Text="Messe ..."
-            bagResult="Messe "..phase.." (4s)"
-            local token=farmToken
-            task.spawn(function()
-                local function finish(msg)
-                    bagResult=msg
-                    if alive and state.Parent then state.Text=msg end
-                    if alive and bagBtn.Parent then bagBtn.Text=spawnSample and "Bag messen" or "Bag-Check" end
-                    bagTesting=false
-                    print("[Inxv] Bag-Check: "..msg)
-                end
-                local ok,err=pcall(function()
-                    local c=character()
-                    if not c then finish("Kein Charakter."); return end
-                    local start=localValues().power
-                    local begun=os.clock()
-                    local observed={}
-                    repeat
-                        if not alive or dead or token~=farmToken or character()~=c or clickEnabled or rebirthEnabled or farmMode or modal() then finish("Messung abgebrochen."); return end
-                        for k,v in pairs(collectTrainingState()) do
-                            observed[k]=observed[k] or {}
-                            observed[k][v]=true
-                        end
-                        task.wait(0.5)
-                    until os.clock()-begun>=4
-                    local final=localValues().power
-                    local delta=start and final and (final-start)/(os.clock()-begun) or nil
-                    local sample={fields={},rate=delta}
-                    for k,values in pairs(observed) do
-                        local list={}
-                        for v in pairs(values) do list[#list+1]=v end
-                        table.sort(list); sample.fields[k]=table.concat(list,",")
-                    end
-                    print("[Inxv] Bag-Check "..phase.." | Power/s: "..format(delta))
-                    if not spawnSample then
-                        spawnSample=sample
-                        finish("Spawn gespeichert. Am Sack Bag messen.")
-                    else
-                        local old=spawnSample
-                        local differences={}
-                        for k,v in pairs(sample.fields) do
-                            if old.fields[k]~=v then differences[#differences+1]=k..": "..tostring(old.fields[k] or "—").." -> "..v end
-                        end
-                        for k,v in pairs(old.fields) do
-                            if sample.fields[k]==nil then differences[#differences+1]=k..": "..v.." -> —" end
-                        end
-                        table.sort(differences)
-                        print("[Inxv] Bag-Check Vergleich | Spawn/s: "..format(old.rate).." | Training/s: "..format(sample.rate))
-                        print("[Inxv] Sichtbare Trainingszustände geändert: "..#differences)
-                        for i=1,math.min(#differences,25) do print("[Inxv] "..differences[i]) end
-                        spawnSample=nil
-                        finish("Vergleich fertig: "..#differences.." Änderungen. Console öffnen.")
-                    end
-                end)
-                if not ok then finish("Bag-Check Fehler: "..tostring(err):sub(1,65)) end
-            end)
-        end,pageConnections,C.card)
-        bagBtn.TextSize=11
-        local backBtn=ctx.button(body,"Bibliothek",334,210,102,33,function() renderHub() end,pageConnections,C.card)
-        backBtn.TextSize=11
-        monitorChildren[#monitorChildren+1]=farmBtn; monitorChildren[#monitorChildren+1]=scanBtn; monitorChildren[#monitorChildren+1]=bagBtn; monitorChildren[#monitorChildren+1]=backBtn
+        ctx.button(routePage,"STOP",228,153,208,42,function() stopFarm() end,pageConnections,Color3.fromRGB(70,38,43),C.red)
+        ctx.button(routePage,"Zur Übersicht",8,217,428,32,function() setRoute(false) end,pageConnections,C.card)
+        local previousPower,previousTime
         local function refresh()
             local stats=localValues()
-            local ui,shop=uiEvidence()
-            local total=0
-            for _,f in ipairs(features) do
-                local k=f.key
-                local value=stats[k]
-                if value~=nil then
-                    if first[k]==nil then first[k]=value end
-                    latest[k]=value
-                    local delta=value-first[k]
-                    rows[k].Text=format(value).."  |  Δ "..(delta>=0 and "+" or "")..format(delta)
-                    rows[k].TextColor3=C.green
-                    total=total+1
-                elseif ui[k] then
-                    seen[k]=true; rows[k].Text="Menü sichtbar"; rows[k].TextColor3=C.cyan
-                    total=total+1
-                elseif seen[k] then rows[k].Text="Menü zuvor erkannt"; rows[k].TextColor3=C.muted
-                else rows[k].Text="Nicht erkannt"; rows[k].TextColor3=C.muted end
-                if fields[k] then fields[k].Text=format(value) end
+            for k,field in pairs(fields) do field.Text=format(stats[k]) end
+            local now=os.clock()
+            if previousPower~=nil and stats.power~=nil and previousTime and now>previousTime then
+                if stats.power>=previousPower then rateLabel.Text="POWER/S  "..format((stats.power-previousPower)/(now-previousTime))
+                else rateLabel.Text="POWER/S  —" end
             end
-            state.Text=bagResult or (tostring(total).."/10 erkannt | Nur Beobachtung"..(shop and " | Shop ignoriert" or ""))
+            previousPower=stats.power; previousTime=now
+            local bag=player:GetAttribute("TrainingBag")
+            bagLabel.Text="TRAINING  "..(type(bag)=="string" and bag~="" and bag or "—")
+            autoBtn.Text=farmMode=="power" and "AUTO POWER: AN" or "AUTO POWER: AUS"
+            autoBtn.TextColor3=farmMode=="power" and C.green or C.white
+            routeBtn.Text=farmMode=="wins" and "Route stoppen" or "Route starten"
         end
         local ok=pcall(refresh)
         if not ok then state.Text="Spielwerte derzeit nicht lesbar." end
@@ -1315,25 +1121,6 @@ local titan={
     end
 }
 table.insert(modules,titan)
-local demo={
-    id="interface-demo",title="The Lab",description="Interaktive Design-Demo",demo=true,
-    build=function(ctx)
-        label(ctx.body,"MODUL / DESIGN TEST",10,4,420,18,11,C.cyan,Enum.Font.GothamBold)
-        label(ctx.body,"Dein Spiel-Script",10,28,420,32,24,C.white,Enum.Font.GothamBold)
-        label(ctx.body,"Einheitliche Oberflaeche fuer alle Module.",10,64,420,23,13,C.muted)
-        local p=make("Frame",ctx.body,{Position=UDim2.fromOffset(10,99),Size=UDim2.fromOffset(426,70),BackgroundColor3=C.panel,BorderSizePixel=0})
-        corner(p,12); stroke(p)
-        label(p,"Modulstatus",14,8,210,20,13,C.muted)
-        local state=label(p,"Bereit - keine Spielaktionen",14,29,390,25,15,C.green,Enum.Font.GothamBold)
-        local on=false
-        ctx.button(ctx.body,"Animation testen",10,184,208,44,function()
-            on=not on
-            state.Text=on and "Animation aktiv" or "Bereit - keine Spielaktionen"
-            tw(p,0.35,{BackgroundColor3=on and C.hover or C.panel})
-        end,pageConnections,C.card)
-        ctx.button(ctx.body,"Zur Spielauswahl",228,184,208,44,function() renderHub() end,pageConnections,C.purple,C.bg)
-    end
-}
 local function swap(which,build)
     transition=transition+1; local id=transition
     tw(body,0.16,{GroupTransparency=1})
@@ -1353,21 +1140,21 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="INXV HUB  /  MODULE"
+        title.Text=m.title; subtitle.Text="V 5 . 0   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 5"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 0   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
         local dot=make("Frame",hero,{Position=UDim2.fromOffset(13,14),Size=UDim2.fromOffset(6,6),BackgroundColor3=C.green,BorderSizePixel=0})
         corner(dot,8)
         label(hero,"SYSTEM READY",25,7,225,20,10,C.green,Enum.Font.GothamBold)
-        label(hero,"Find your game.",13,29,280,34,25,C.white,Enum.Font.GothamBlack)
-        label(hero,"Deine Bibliothek. Dein Spiel.",14,66,260,24,12,C.muted)
+        label(hero,"Game Library",13,29,280,34,25,C.white,Enum.Font.GothamBlack)
+        label(hero,"Wähle dein Spielmodul.",14,66,260,24,12,C.muted)
         -- Decorative orbital rings, lightweight independent of frame rate.
         local orbit=make("Frame",hero,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromOffset(360,52),Size=UDim2.fromOffset(104,104),BackgroundTransparency=1,Rotation=-20})
         for i=1,3 do
@@ -1398,15 +1185,14 @@ renderHub=function()
             local art=make("Frame",r,{Position=UDim2.fromOffset(9,9),Size=UDim2.fromOffset(58,58),BackgroundColor3=C.card,BorderSizePixel=0,ClipsDescendants=true})
             corner(art,12)
             make("UIGradient",art,{Rotation=45,Color=ColorSequence.new(C.green,C.muted)})
-            local letter=label(art,m.icon or (m.demo and "X" or string.upper(string.sub(m.title,1,1))),0,0,58,58,29,C.white,Enum.Font.GothamBlack)
+            local letter=label(art,m.icon or string.upper(string.sub(m.title,1,1)),0,0,58,58,29,C.white,Enum.Font.GothamBlack)
             letter.TextXAlignment=Enum.TextXAlignment.Center
-            label(r,m.demo and "PREVIEW" or (available and "AVAILABLE" or "NOT IN THIS GAME"),79,6,232,16,9,available and C.green or C.muted,Enum.Font.GothamBold)
+            label(r,available and "VERFÜGBAR" or "NICHT IN DIESEM SPIEL",79,6,232,16,9,available and C.green or C.muted,Enum.Font.GothamBold)
             label(r,m.title,79,23,257,24,17,C.white,Enum.Font.GothamBold)
             label(r,m.description or "",79,48,242,18,11,C.muted)
             button(r,available and ">" or "–",361,17,52,42,function() if available then openModule(m) end end,pageConnections,available and C.green or C.card,available and C.bg or C.muted)
         end
         for i,m in ipairs(modules) do row(m,i) end
-        row(demo,#modules+1)
         if #modules==0 then
             local empty=make("Frame",list,{Size=UDim2.new(1,-5,0,26),BackgroundTransparency=1,LayoutOrder=1000})
             label(empty,"Neue Spielmodule erscheinen hier.",10,0,410,22,11,C.muted)
