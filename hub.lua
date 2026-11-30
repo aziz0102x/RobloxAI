@@ -1,4 +1,4 @@
--- Inxv Hub v5.4 | Mobile-first module launcher
+-- Inxv Hub v5.5 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 4   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 5 . 5   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -712,7 +712,7 @@ local titan={
         rebirthBtn.TextSize=11
         auraBtn=ctx.button(main,"KILLAURA: AUS",298,130,138,36,function()
             setAura(not auraEnabled)
-            message(auraEnabled and "KillAura: normale Angriffe auf sichtbare Gegner." or "KillAura aus.")
+            message(auraEnabled and "KillAura: 250 Studs | mehrere Ziele." or "KillAura aus.")
         end,pageConnections,C.card)
         auraBtn.TextSize=11
         speedBtn=ctx.button(main,"SPEED x3: AUS",8,172,208,36,function()
@@ -1208,11 +1208,11 @@ local titan={
             end
         end)
         -- Use ordinary combat input only; no unverified combat remotes or damage values.
-        local function auraTarget(c,r)
+        local function auraTargets(c,r)
             local cam=WS.CurrentCamera
-            if not cam then return nil end
-            local radius=math.clamp(math.max(r.Size.X,r.Size.Z)*0.5+20,20,45)
-            local closest,point,best=nil,nil,radius
+            local targets={}
+            if not cam then return targets end
+            local radius=250
             local ray=RaycastParams.new()
             ray.FilterType=Enum.RaycastFilterType.Exclude
             ray.FilterDescendantsInstances={c}
@@ -1223,20 +1223,20 @@ local titan={
                     local root=oc and oc:FindFirstChild("HumanoidRootPart")
                     if root and oh and oh.Health>0 and not oc:FindFirstChildOfClass("ForceField") then
                         local d=(root.Position-r.Position).Magnitude
-                        if d<=best then
+                        if d<=radius then
                             local aim=oc:FindFirstChild("Head") or root
                             local p,onScreen=cam:WorldToScreenPoint(aim.Position)
                             if onScreen and p.Z>0 then
                                 local hit=WS:Raycast(cam.CFrame.Position,aim.Position-cam.CFrame.Position,ray)
                                 if not hit or hit.Instance:IsDescendantOf(oc) then
-                                    closest=other; point=Vector2.new(p.X,p.Y); best=d
+                                    targets[#targets+1]={player=other,point=Vector2.new(p.X,p.Y),distance=d}
                                 end
                             end
                         end
                     end
                 end
             end
-            return closest,point
+            return targets
         end
         local function auraTap(p)
             if not p then return false end
@@ -1268,6 +1268,7 @@ local titan={
         end
         local auraWorker=task.spawn(function()
             local nextNotice=0
+            local lastAttempt={}
             while alive and not dead do
                 task.wait(0.25)
                 if not alive or dead then break end
@@ -1275,20 +1276,35 @@ local titan={
                     local ok,err=pcall(function()
                         local c,h,r=character()
                         if not c or c:FindFirstChildOfClass("ForceField") or player:GetAttribute("TrainingBag") then return end
-                        local target,p=auraTarget(c,r)
-                        if not target then return end
-                        local tool=c:FindFirstChildOfClass("Tool")
+                        local targets=auraTargets(c,r)
+                        if #targets==0 then return end
+                        table.sort(targets,function(a,b)
+                            local aa=lastAttempt[a.player.UserId] or -math.huge
+                            local bb=lastAttempt[b.player.UserId] or -math.huge
+                            if aa==bb then
+                                if a.distance==b.distance then return a.player.UserId<b.player.UserId end
+                                return a.distance<b.distance
+                            end
+                            return aa<bb
+                        end)
+                        local entry=targets[1]
+                        local target=entry.player
                         local attacked=false
-                        if tool and tool.Enabled and not blocked(tool.Name) then
+                        lastAttempt[target.UserId]=os.clock()
+                        local tool=c:FindFirstChildOfClass("Tool")
+                        if minimized then
+                            attacked=auraTap(entry.point)
+                        elseif tool and tool.Enabled and not blocked(tool.Name) then
                             local n=normalize(tool.Name)
                             if n:find("sword",1,true) or n:find("punch",1,true) or n:find("combat",1,true) or n:find("weapon",1,true) then
                                 attacked=pcall(function() tool:Activate() end)
                             end
-                        elseif minimized then
-                            attacked=auraTap(p)
                         end
                         if os.clock()>=nextNotice then
-                            print("[Inxv] KillAura: "..(attacked and "normaler Angriffsinput" or "kein sicherer Angriffsinput").." | "..target.Name)
+                            for uid in pairs(lastAttempt) do
+                                if not Players:GetPlayerByUserId(uid) then lastAttempt[uid]=nil end
+                            end
+                            print("[Inxv] KillAura: "..#targets.." sichtbare Ziele | "..(attacked and "normaler Angriffsinput" or "kein sicherer Angriffsinput").." | "..target.Name)
                             nextNotice=os.clock()+3
                         end
                     end)
@@ -1326,13 +1342,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 4   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 5 . 5   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 4   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 5   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
