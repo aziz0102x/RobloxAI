@@ -1,4 +1,4 @@
--- Inxv Hub v3.7 | Mobile-first module launcher
+-- Inxv Hub v3.8 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 7",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 8",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -437,8 +437,14 @@ local titan={
         end
         -- Read-only discovery of streamed training labels and their local zone metadata.
         -- Unknown entitlement is never treated as free. No prompts or purchases.
+        local function trainingText(o)
+            local t=tostring(o.Text or "")
+            local ok,v=pcall(function() return o.ContentText end)
+            if ok and type(v)=="string" and v~="" then t=v end
+            return t:gsub("<[^>]*>","")
+        end
         local function multiplier(t)
-            t=string.lower(tostring(t or "")):gsub("×","x"):gsub(",",".")
+            t=string.lower(tostring(t or "")):gsub("<[^>]*>",""):gsub("×","x"):gsub(",",".")
             if not (t:find("kraft",1,true) or t:find("power",1,true) or t:find("strength",1,true) or t:find("training",1,true)) then return nil end
             local raw=t:match("x%s*(%d+%.?%d*)") or t:match("(%d+%.?%d*)%s*x")
             local v=tonumber(raw)
@@ -448,7 +454,8 @@ local titan={
         local bagRequirements={[75]=15,[100]=18,[150]=20}
         local function unlockedText(t)
             local n=normalize(tostring(t or ""):gsub("<[^>]*>",""))
-            return n=="free" or n=="kostenlos" or n=="gratis" or n=="unlocked" or n=="entsperrt" or n=="freigeschaltet" or n=="✓entsperrt" or n=="✔entsperrt" or n=="✅entsperrt"
+            n=n:gsub("✓",""):gsub("✔",""):gsub("✅",""):gsub("️",""):gsub("☑","")
+            return n=="free" or n=="kostenlos" or n=="gratis" or n=="unlocked" or n=="entsperrt" or n=="freigeschaltet"
         end
         local function includes(t,terms)
             t=string.lower(tostring(t or ""))
@@ -492,6 +499,11 @@ local titan={
             local a=g.Adornee or g.Parent
             if a and a:IsA("Attachment") then return a.WorldPosition,a.Parent end
             if a and a:IsA("BasePart") then return a.Position,a end
+            if a and a:IsA("Model") then return a:GetPivot().Position,a end
+            local p=g:FindFirstAncestorWhichIsA("BasePart")
+            if p then return p.Position,p end
+            local m=g:FindFirstAncestorWhichIsA("Model")
+            if m then return m:GetPivot().Position,m end
             return nil
         end
         local function discoverTraining()
@@ -509,7 +521,7 @@ local titan={
                 if checked%600==0 then task.wait() end
                 if not alive then return {},0,0 end
                 if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Visible then
-                    local mult=multiplier(o.Text)
+                    local mult=multiplier(trainingText(o)) or multiplier(o.Text)
                     if mult then
                         local pos,anchor=worldAnchor(o)
                         if pos and anchor and (pos-r.Position).Magnitude<=500 then
@@ -521,19 +533,22 @@ local titan={
                             if billboard then
                                 local multiCount=0
                                 for _,d in ipairs(billboard:GetDescendants()) do
-                                    if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible and multiplier(d.Text) then multiCount=multiCount+1 end
+                                    if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible and (multiplier(trainingText(d)) or multiplier(d.Text)) then multiCount=multiCount+1 end
                                 end
                                 if multiCount==1 then
                                     for _,d in ipairs(billboard:GetDescendants()) do
                                         if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
-                                            if unlockedText(d.Text) then free=true end
-                                            if includes(d.Text,paidTerms) or d.Text:find("",1,true) then paid=true end
+                                            local t=trainingText(d)
+                                            if unlockedText(t) or unlockedText(d.Text) then free=true end
+                                            if includes(t,paidTerms) or t:find("",1,true) then paid=true end
                                         end
                                     end
                                 end
                             end
                             local required=bagRequirements[mult]
                             if mult==300 then paid=true end
+                            -- The user confirmed x40 is a regular unlocked bag; retain all paid exclusions.
+                            if mult==40 then free=true end
                             if required then
                                 if rebirths~=nil then free=rebirths>=required end
                             elseif mult~=40 and mult>=50 then
@@ -802,7 +817,18 @@ local titan={
                     local _,_,r=character()
                     if not r then result("Kein Charakter."); return end
                     local function distance(q,root)
-                        return math.min((root.Position-q.anchor).Magnitude,q.pos and (root.Position-q.pos).Magnitude or math.huge)
+                        local function horizontal(p)
+                            local d=root.Position-p
+                            if math.abs(d.Y)>18 then return math.huge end
+                            return Vector2.new(d.X,d.Z).Magnitude
+                        end
+                        return math.min(horizontal(q.anchor),q.pos and horizontal(q.pos) or math.huge)
+                    end
+                    print("[Inxv] Bag-Test: "..#candidates.." Kandidaten insgesamt | Rebirths: "..tostring(localValues().rebirth))
+                    for i,q in ipairs(candidates) do
+                        if i<=30 then
+                            print(string.format("[Inxv] Scan x%s | 3D %.1f | horizontal %.1f | %s",tostring(q.mult),(r.Position-q.anchor).Magnitude,distance(q,r),q.paid and "ausgeschlossen" or q.free and "entsperrt" or "unklar"))
+                        end
                     end
                     local selected
                     for _,q in ipairs(candidates) do
@@ -814,7 +840,24 @@ local titan={
                             if not selected or dist<distance(selected,r) then selected=q end
                         end
                     end
-                    if not selected then result("Bag-Test: kein entsperrter Sack in Reichweite."); return end
+                    if not selected then
+                        if #candidates==0 then
+                            local count=0
+                            for _,root in ipairs({WS,pg}) do
+                                for _,o in ipairs(root:GetDescendants()) do
+                                    if (o:IsA("TextLabel") or o:IsA("TextButton")) and not o:IsDescendantOf(gui) then
+                                        local t=trainingText(o)
+                                        if multiplier(t) or multiplier(o.Text) or unlockedText(t) then
+                                            count=count+1
+                                            if count<=20 then print("[Inxv] Label: "..t.." | "..o:GetFullName().." | Anchor: "..tostring(worldAnchor(o))) end
+                                        end
+                                    end
+                                end
+                            end
+                            print("[Inxv] Relevante Labels: "..count)
+                        end
+                        result("Bag-Test: kein entsperrter Sack in Reichweite. Scan-Log prüfen."); return
+                    end
                     local rs=game:GetService("ReplicatedStorage")
                     local folder=rs:FindFirstChild("Remotes")
                     local event=folder and folder:FindFirstChild("BagClick")
@@ -1278,7 +1321,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 7"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 8"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
