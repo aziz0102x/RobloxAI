@@ -1,4 +1,4 @@
--- Inxv Hub v5.0 | Mobile-first module launcher
+-- Inxv Hub v5.1 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 0   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 5 . 1   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -1034,7 +1034,14 @@ local titan={
             if not reached then return false end
             local got,vim=pcall(function() return game:GetService("VirtualInputManager") end)
             if not got or not vim then return false end
-            local x,y=math.floor(p.X),math.floor(p.Y)
+            -- AbsolutePosition uses GUI coordinates; the virtual input uses screen coordinates.
+            local insetOK,inset=pcall(function() return GS:GetGuiInset() end)
+            if not insetOK or typeof(inset)~="Vector2" then return false end
+            local screen=p+inset
+            local camera=WS.CurrentCamera
+            if not camera or screen.X<0 or screen.Y<0 or screen.X>=camera.ViewportSize.X or screen.Y>=camera.ViewportSize.Y then return false end
+            local x,y=math.floor(screen.X+0.5),math.floor(screen.Y+0.5)
+            print(string.format("[Inxv] Rebirth UI: %s | GUI %.0f,%.0f | Inset %.0f,%.0f | Touch %d,%d",btn.Name,p.X,p.Y,inset.X,inset.Y,x,y))
             local sent=pcall(function()
                 vim:SendMouseButtonEvent(x,y,0,true,game,0)
                 vim:SendMouseButtonEvent(x,y,0,false,game,0)
@@ -1140,13 +1147,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 0   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 5 . 1   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 0   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 1   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
