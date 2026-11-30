@@ -1,4 +1,4 @@
--- Inxv Hub v4.4 | Mobile-first module launcher
+-- Inxv Hub v4.5 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 4 . 4",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 4 . 5",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -817,103 +817,110 @@ local titan={
         local bagTesting=false
         local bagBtn
         local bagResult=nil
-        bagBtn=ctx.button(body,"Remote-Test",222,210,107,33,function()
+        local spawnSample=nil
+        local function trainingField(name)
+            local n=normalize(name)
+            for _,word in ipairs({"bag","sack","training","train","punch","boxing","workout","multiplier","kraftbonus"}) do
+                if n:find(word,1,true) then return true end
+            end
+            return false
+        end
+        local function collectTrainingState()
+            local out={}
+            local c,h,r=character()
+            if not c then return out end
+            local function record(path,value)
+                local t=type(value)
+                if t=="boolean" or t=="number" then out[path]=tostring(value)
+                elseif t=="string" and #value<=64 and not blocked(value) then out[path]=value end
+            end
+            local function inspect(o,path)
+                for k,v in pairs(o:GetAttributes()) do
+                    if trainingField(k) and not blocked(k) then record(path.."."..k,v) end
+                end
+                if o:IsA("ValueBase") and trainingField(o.Name) and not blocked(o.Name) then
+                    local ok,v=pcall(function() return o.Value end)
+                    if ok then record(path,v) end
+                end
+            end
+            inspect(player,"Player")
+            inspect(c,"Character"); inspect(h,"Humanoid"); inspect(r,"Root")
+            for _,entry in ipairs({{player,"Player"},{c,"Character"}}) do
+                local count=0
+                for _,o in ipairs(entry[1]:GetDescendants()) do
+                    if o:IsA("ValueBase") or o:IsA("Folder") or o:IsA("Configuration") then
+                        count=count+1
+                        if count>400 then break end
+                        local path=entry[2].."."..o.Name
+                        inspect(o,path)
+                    end
+                end
+            end
+            return out
+        end
+        bagBtn=ctx.button(body,"Bag-Check",222,210,107,33,function()
             if bagTesting then return end
             if clickEnabled or rebirthEnabled or farmMode or modal() then
-                state.Text="Remote-Test: erst alle Farm-Modi ausschalten."
-                return
+                bagResult="Bag-Check: erst Farm-Modi ausschalten."
+                state.Text=bagResult; return
             end
             bagTesting=true
-            bagResult=nil
-            bagBtn.Text="Prüfe ..."
+            local phase=spawnSample and "Training" or "Spawn"
+            bagBtn.Text="Messe ..."
+            bagResult="Messe "..phase.." (4s)"
             local token=farmToken
-            local function active()
-                return alive and not dead and token==farmToken and not clickEnabled and not rebirthEnabled and not farmMode and not modal()
-            end
-            local function result(t)
-                print("[Inxv] Remote-Bag-Test: "..t)
-                bagResult=t
-                if alive and state.Parent then state.Text=t end
-                if alive and bagBtn.Parent then bagBtn.Text="Remote-Test" end
-                bagTesting=false
-            end
             task.spawn(function()
+                local function finish(msg)
+                    bagResult=msg
+                    if alive and state.Parent then state.Text=msg end
+                    if alive and bagBtn.Parent then bagBtn.Text=spawnSample and "Bag messen" or "Bag-Check" end
+                    bagTesting=false
+                    print("[Inxv] Bag-Check: "..msg)
+                end
                 local ok,err=pcall(function()
                     local c=character()
-                    if not c then result("Kein Charakter."); return end
-                    local rs=game:GetService("ReplicatedStorage")
-                    local folder=rs:FindFirstChild("Remotes")
-                    local event=folder and folder:FindFirstChild("BagClick")
-                    if not event or not event:IsA("RemoteEvent") then result("BagClick nicht gefunden."); return end
-                    local candidates=discoverTraining(math.huge)
-                    if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
-                    local selected
-                    for _,q in ipairs(candidates) do
-                        if q.free and not q.paid and (q.mult==40 or q.mult==75 or q.mult==100 or q.mult==150) and q.object and q.object:IsDescendantOf(WS) then
-                            selected=q; break
+                    if not c then finish("Kein Charakter."); return end
+                    local start=localValues().power
+                    local begun=os.clock()
+                    local observed={}
+                    repeat
+                        if not alive or dead or token~=farmToken or character()~=c or clickEnabled or rebirthEnabled or farmMode or modal() then finish("Messung abgebrochen."); return end
+                        for k,v in pairs(collectTrainingState()) do
+                            observed[k]=observed[k] or {}
+                            observed[k][v]=true
                         end
+                        task.wait(0.5)
+                    until os.clock()-begun>=4
+                    local final=localValues().power
+                    local delta=start and final and (final-start)/(os.clock()-begun) or nil
+                    local sample={fields={},rate=delta}
+                    for k,values in pairs(observed) do
+                        local list={}
+                        for v in pairs(values) do list[#list+1]=v end
+                        table.sort(list); sample.fields[k]=table.concat(list,",")
                     end
-                    if not selected then result("Kein freigeschalteter Sack geladen. Streaming prüfen."); return end
-                    local object=selected.object
-                    local args={}
-                    local seenArgs={}
-                    local model=object:IsA("Model") and object or object:FindFirstAncestorWhichIsA("Model")
-                    if not model or not model:IsDescendantOf(WS) or blocked(model.Name) then result("Sack-Modell nicht eindeutig."); return end
-                    local count=0
-                    for _,q in ipairs(candidates) do
-                        if q.object and (q.object==model or q.object:IsDescendantOf(model)) then count=count+1 end
-                    end
-                    if count~=1 then result("Sack-Modell nicht eindeutig."); return end
-                    local function addArg(value,source)
-                        local kind=type(value)
-                        if kind~="string" and kind~="number" then return end
-                        if kind=="string" and (#value==0 or #value>100 or blocked(value)) then return end
-                        if kind=="number" and (not valid(value) or value<0 or value%1~=0) then return end
-                        local key=kind..":"..tostring(value)
-                        if seenArgs[key] or #args>=4 then return end
-                        seenArgs[key]=true
-                        args[#args+1]={value=value,source=source}
-                    end
-                    local idNames={bagid=true,bagkey=true,bagname=true,trainingbagid=true}
-                    for _,node in ipairs({model,object}) do
-                        for k,v in pairs(node:GetAttributes()) do
-                            if idNames[normalize(k)] then addArg(v,node.Name.."."..k) end
+                    print("[Inxv] Bag-Check "..phase.." | Power/s: "..format(delta))
+                    if not spawnSample then
+                        spawnSample=sample
+                        finish("Spawn gespeichert. Am Sack Bag messen.")
+                    else
+                        local old=spawnSample
+                        local differences={}
+                        for k,v in pairs(sample.fields) do
+                            if old.fields[k]~=v then differences[#differences+1]=k..": "..tostring(old.fields[k] or "—").." -> "..v end
                         end
-                        for _,v in ipairs(node:GetChildren()) do
-                            if idNames[normalize(v.Name)] and (v:IsA("StringValue") or v:IsA("IntValue") or v:IsA("NumberValue")) then
-                                addArg(v.Value,node.Name.."."..v.Name)
-                            end
+                        for k,v in pairs(old.fields) do
+                            if sample.fields[k]==nil then differences[#differences+1]=k..": "..v.." -> —" end
                         end
+                        table.sort(differences)
+                        print("[Inxv] Bag-Check Vergleich | Spawn/s: "..format(old.rate).." | Training/s: "..format(sample.rate))
+                        print("[Inxv] Sichtbare Trainingszustände geändert: "..#differences)
+                        for i=1,math.min(#differences,25) do print("[Inxv] "..differences[i]) end
+                        spawnSample=nil
+                        finish("Vergleich fertig: "..#differences.." Änderungen. Console öffnen.")
                     end
-                    addArg(model.Name,"Modellname")
-                    print("[Inxv] Remote-Bag-Test: x"..selected.mult.." | "..model:GetFullName().." | "..#args.." Kennungen")
-                    for _,entry in ipairs(args) do
-                        local arg=entry.value
-                        if not active() or character()~=c or not model:IsDescendantOf(WS) then result("Remote-Test abgebrochen."); return end
-                        local before=localValues().power
-                        if before==nil then result("Power nicht lesbar."); return end
-                        task.wait(1.5)
-                        if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
-                        if localValues().power~=before then result("Power steigt bereits. Test am Spawn wiederholen."); return end
-                        print("[Inxv] BagClick-Argument: "..entry.source.." | "..type(arg).." | "..tostring(arg))
-                        local fired=pcall(function() event:FireServer(arg) end)
-                        if not fired then print("[Inxv] BagClick-Aufruf fehlgeschlagen.")
-                        else
-                            local deadline=os.clock()+3
-                            repeat
-                                task.wait(0.2)
-                                if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
-                                local now=localValues().power
-                                if now and now>before then
-                                    result("BagClick x"..selected.mult..": +"..format(now-before).." Power")
-                                    return
-                                end
-                            until os.clock()>=deadline
-                        end
-                    end
-                    result("BagClick mit Kennung: kein Power-Zuwachs bestätigt.")
                 end)
-                if not ok then result("Remote-Test Fehler: "..tostring(err):sub(1,70)) end
+                if not ok then finish("Bag-Check Fehler: "..tostring(err):sub(1,65)) end
             end)
         end,pageConnections,C.card)
         bagBtn.TextSize=11
@@ -1352,7 +1359,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 4"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 5"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
