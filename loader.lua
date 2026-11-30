@@ -1,4 +1,4 @@
--- Inxv Hub v1.0 | Mobile-first module launcher
+-- Inxv Hub v1.1 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -87,7 +87,8 @@ end
 
 local gui=make("ScreenGui",pg,{Name=ROOT,ResetOnSpawn=false,DisplayOrder=80,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
 local signal=make("BindableEvent",gui,{Name="UnloadSignal"})
-local shell=make("CanvasGroup",gui,{
+local safe=make("Frame",gui,{Name="SafeViewport",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Active=false})
+local shell=make("CanvasGroup",safe,{
     Name="Window",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
     Size=UDim2.fromOffset(470,340),BackgroundColor3=C.bg,BorderSizePixel=0,GroupTransparency=1
 })
@@ -107,18 +108,20 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"IX",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"MODULE LAUNCHER  /  V1.0",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"MODULE LAUNCHER  /  V1.1",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"LOCAL  /  FREE  /  NO PURCHASE ACTIONS",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
 local minBtn,closeBtn
 local function viewport()
+    local size=safe.AbsoluteSize
+    if size.X>0 and size.Y>0 then return size end
     local camera=WS.CurrentCamera
     return camera and camera.ViewportSize or Vector2.new(800,450)
 end
 local function fit()
     local v=viewport()
-    scale.Scale=math.clamp(math.min(1,(v.X-20)/470,(v.Y-36)/(minimized and 68 or 340)),0.45,1)
+    scale.Scale=math.clamp(math.min(0.83,(v.X-32)/470,(v.Y-40)/340),0.1,0.83)
 end
 fit()
 local cameraConnection
@@ -131,13 +134,16 @@ local function watchCamera()
     fit()
 end
 bind(WS:GetPropertyChangedSignal("CurrentCamera"),watchCamera)
+bind(safe:GetPropertyChangedSignal("AbsoluteSize"),function()
+    fit(); shell.Position=UDim2.fromScale(0.5,0.5)
+end)
 watchCamera()
 local drag,origin,startPos
 bind(head.InputBegan,function(i)
     if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
     if i.Position.X>head.AbsolutePosition.X+head.AbsoluteSize.X-96*scale.Scale then return end
     drag=i; origin=i.Position
-    startPos=shell.AbsolutePosition+shell.AbsoluteSize/2
+    startPos=shell.AbsolutePosition-safe.AbsolutePosition+shell.AbsoluteSize/2
 end)
 bind(UIS.InputChanged,function(i)
     if not drag then return end
@@ -222,7 +228,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="MODULE LAUNCHER  /  V1.0"
+        title.Text="Inxv Hub"; subtitle.Text="MODULE LAUNCHER  /  V1.1"
         label(body,"SPIELAUSWAHL",10,1,426,18,11,C.cyan,Enum.Font.GothamBold)
         label(body,"Waehle dein Spiel",10,22,426,29,22,C.white,Enum.Font.GothamBold)
         label(body,"Place ID: "..tostring(game.PlaceId).."  |  "..#modules.." Spielmodule",10,54,426,20,12,C.muted)
