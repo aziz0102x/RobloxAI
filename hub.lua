@@ -1,4 +1,4 @@
--- Inxv Hub v5.9 | Mobile-first module launcher
+-- Inxv Hub v6.0 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 9   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 6 . 0   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -1228,9 +1228,13 @@ local titan={
             local root=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
             if not h or h.Health<=0 or not root or not root:IsA("BasePart") or model:FindFirstChildOfClass("ForceField") then return false end
             if model:GetAttribute("Friendly")==true or model:GetAttribute("IsFriendly")==true then return false end
-            if model:GetAttribute("Hostile")==true or model:GetAttribute("IsEnemy")==true or model:GetAttribute("IsMob")==true then return true,h,root end
+            local name=string.lower(model.Name)
+            -- The observed Scout models are not confirmed enemies.
+            -- Do not select them merely because they share the fight folder.
+            if normalize(model.Name)=="scout" then return false end
             local node=model.Parent
             local enemyFolder=false
+            local fightFolder=false
             while node and node~=WS do
                 if node:IsA("Model") and Players:GetPlayerFromCharacter(node) then return false end
                 local n=normalize(node.Name)
@@ -1238,11 +1242,15 @@ local titan={
                 if n=="enemies" or n=="mobs" or n=="bosses" or n=="monsters" or n=="pveenemies" or n=="enemytitans" or n=="hostiles" or n=="pve" or n=="pvearea" or n=="pvezone" then
                     enemyFolder=true
                 end
+                -- Actual observed hierarchy: Workspace.W2Client.Fight6.Titan_Smiling.
+                -- Accept variable fight numbers, but only within the observed W2Client.
+                if n:match("^fight%d+$") and node.Parent and node.Parent.Name=="W2Client" and node.Parent.Parent==WS then
+                    fightFolder=true
+                end
                 node=node.Parent
             end
-            if enemyFolder then return true,h,root end
-            -- Observed candidate: Scout. Only allow this exact NPC name during a visible PvE wave.
-            if wave and normalize(model.Name)=="scout" then return true,h,root end
+            if fightFolder and name:match("^titan_") then return true,h,root end
+            if enemyFolder or model:GetAttribute("Hostile")==true or model:GetAttribute("IsEnemy")==true or model:GetAttribute("IsMob")==true then return true,h,root end
             return false
         end
         local function auraTargets(c,r,wave)
@@ -1467,13 +1475,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 9   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 6 . 0   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 9   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 6 . 0   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
