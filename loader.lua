@@ -1,4 +1,4 @@
--- Inxv Hub v2.5 | Mobile-first module launcher
+-- Inxv Hub v2.6 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2 . 5",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2 . 6",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -317,7 +317,7 @@ local titan={
         local activePath=nil
         -- Optional local navigation speed; never force a server correction.
         local speedEnabled=false
-        local movingHumanoid=nil
+        local speedBtn
         local speedRecord=nil
         local function restoreSpeed()
             local rec=speedRecord; speedRecord=nil
@@ -344,7 +344,6 @@ local titan={
             if h and r and h.Health>0 then return c,h,r end
         end
         local function halt()
-            movingHumanoid=nil; restoreSpeed()
             local _,h,r=character()
             if h then pcall(function() h:MoveTo(r.Position); h:Move(Vector3.zero,false) end) end
             if controlLocked and controls then pcall(function() controls:Enable() end) end
@@ -363,7 +362,11 @@ local titan={
         local function message(t)
             if farmStatus and farmStatus.Parent then farmStatus.Text=t end
         end
-        local function stopFarm(t)
+        local function stopFarm(t,keepSpeed)
+            if not keepSpeed then
+                speedEnabled=false; restoreSpeed()
+                if speedBtn and speedBtn.Parent then speedBtn.Text="SPEED x3: AUS"; speedBtn.TextColor3=C.white end
+            end
             farmToken=farmToken+1; farmMode=nil
             if farmWorker then pcall(task.cancel,farmWorker); farmWorker=nil end
             if activePath then pcall(function() activePath:Destroy() end); activePath=nil end
@@ -385,7 +388,6 @@ local titan={
             local points=success and path:GetWaypoints() or {}
             path:Destroy(); activePath=nil
             if not success then return false,"Kein Pfad zum Lernpunkt" end
-            movingHumanoid=h; applySpeed(h)
             for _,w in ipairs(points) do
                 if token~=farmToken or not alive then return false,"Gestoppt" end
                 if modal() then return false,"Spielmenü geöffnet" end
@@ -400,7 +402,6 @@ local titan={
                     task.wait(speedEnabled and 0.05 or 0.12)
                 end
             end
-            movingHumanoid=nil; restoreSpeed()
             return true
         end
         -- Read-only discovery of streamed training labels and their local zone metadata.
@@ -505,7 +506,7 @@ local titan={
             return candidates,safeCount,unknown
         end
         local function beginFarm(mode)
-            stopFarm()
+            stopFarm(nil,true)
             if mode=="wins" and #route==0 then message("Erst Wandroute markieren."); return end
             farmMode=mode
             local token=farmToken
@@ -598,7 +599,7 @@ local titan={
         end
         ctx.button(farm,"Plätze scannen",8,83,208,34,function()
             if farmMode then return end
-            stopFarm()
+            stopFarm(nil,true)
             local token=farmToken
             farmMode="scan"
             farmWorker=task.spawn(function()
@@ -629,12 +630,21 @@ local titan={
         end,pageConnections,C.card)
         ctx.button(farm,"Auto Power",8,123,208,34,function() beginFarm("power") end,pageConnections,C.green,C.bg)
         ctx.button(farm,"Wandroute starten",228,123,208,34,function() beginFarm("wins") end,pageConnections,C.green,C.bg)
-        local speedBtn
         speedBtn=ctx.button(farm,"SPEED x3: AUS",8,163,138,34,function()
             speedEnabled=not speedEnabled
+            if speedEnabled then
+                local _,h=character()
+                applySpeed(h)
+                if speedRecord and math.abs(h.WalkSpeed-speedRecord.target)<0.01 then
+                    message(string.format("Lauftempo: %.1f -> %.1f",speedRecord.base,speedRecord.target))
+                else
+                    speedEnabled=false; restoreSpeed(); message("Tempo nicht verfügbar.")
+                end
+            else
+                restoreSpeed(); message("Normales Lauftempo.")
+            end
             speedBtn.Text=speedEnabled and "SPEED x3: AN" or "SPEED x3: AUS"
             speedBtn.TextColor3=speedEnabled and C.green or C.white
-            if movingHumanoid then applySpeed(movingHumanoid) else restoreSpeed() end
         end,pageConnections,C.card)
         ctx.button(farm,"STOP",154,163,136,34,function() stopFarm() end,pageConnections,C.card)
         ctx.button(farm,"Route löschen",298,163,138,34,function()
@@ -680,6 +690,14 @@ local titan={
                 if not alive or dead or not state.Parent then break end
                 local success=pcall(refresh)
                 if not success then state.Text="Spielwerte derzeit nicht lesbar." end
+                if speedEnabled and speedRecord then
+                    local _,h=character()
+                    if h~=speedRecord.h or math.abs(h.WalkSpeed-speedRecord.target)>=0.01 then
+                        speedEnabled=false; restoreSpeed()
+                        speedBtn.Text="SPEED x3: AUS"; speedBtn.TextColor3=C.white
+                        if not farmMode then message("Spiel hat Lauftempo geändert. Speed aus.") end
+                    end
+                end
             end
         end)
         return function() alive=false; stopFarm(); pcall(task.cancel,worker) end
@@ -730,7 +748,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 5"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 6"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
