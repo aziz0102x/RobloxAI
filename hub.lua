@@ -1,4 +1,4 @@
--- Inxv Hub v2.7 | Mobile-first module launcher
+-- Inxv Hub v2.8 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading, remote interaction or external AI services.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2 . 7",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 2 . 8",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -323,7 +323,7 @@ local titan={
             local rec=speedRecord; speedRecord=nil
             if rec and rec.h.Parent then
                 pcall(function()
-                    if math.abs(rec.h.WalkSpeed-rec.target)<0.01 then rec.h.WalkSpeed=rec.base end
+                    if math.abs(rec.h.WalkSpeed-rec.target)<0.01 then rec.h.WalkSpeed=rec.normal end
                 end)
             end
         end
@@ -334,7 +334,7 @@ local titan={
             if base<=0 or base~=base or base==math.huge then return end
             local target=base*3
             local ok=pcall(function() h.WalkSpeed=target end)
-            if ok then speedRecord={h=h,base=base,target=target,retries=0,nextTry=os.clock()+0.75} end
+            if ok then speedRecord={h=h,base=base,normal=base,target=target,paused=false} end
         end
         local function character()
             local c=player.Character
@@ -636,7 +636,7 @@ local titan={
                 local _,h=character()
                 applySpeed(h)
                 if speedRecord then
-                    message(string.format("Speed-Test: %.1f -> %.1f",speedRecord.base,speedRecord.target))
+                    message(string.format("Speed x3: %.1f -> %.1f",speedRecord.base,speedRecord.target))
                 else
                     speedEnabled=false; restoreSpeed(); message("Tempo nicht verfügbar.")
                 end
@@ -693,38 +693,33 @@ local titan={
             end
         end)
         local speedWorker=task.spawn(function()
-            local function disable(reason)
-                speedEnabled=false; restoreSpeed()
-                if speedBtn and speedBtn.Parent then
-                    speedBtn.Text="SPEED x3: AUS"; speedBtn.TextColor3=C.white
-                end
-                message(reason)
-            end
             while alive and not dead do
-                task.wait(0.25)
+                task.wait(0.1)
                 if not alive or dead then break end
                 if speedEnabled then
-                    local rec=speedRecord
                     local _,h=character()
-                    if not rec or h~=rec.h then
-                        disable("Charakter gewechselt. Speed aus.")
+                    local rec=speedRecord
+                    if not h then
+                        if rec then restoreSpeed() end
+                    elseif not rec or h~=rec.h then
+                        applySpeed(h)
                     else
                         local current=h.WalkSpeed
-                        if math.abs(current-rec.target)>=0.01 then
-                            -- Retry a return to the original speed at most twice.
-                            -- Do not fight continuous corrections, freezes or game modifiers.
-                            if current<=0 or math.abs(current-rec.base)>=0.01 then
-                                disable("Spieltempo geändert. Normales Tempo bleibt.")
-                            elseif os.clock()>=rec.nextTry then
-                                if rec.retries>=2 then
-                                    disable("x3 vom Spiel nicht zugelassen.")
-                                else
-                                    rec.retries=rec.retries+1
-                                    rec.nextTry=os.clock()+0.75
-                                    local ok=pcall(function() h.WalkSpeed=rec.target end)
-                                    if not ok then disable("Speed nicht verfügbar.")
-                                    else message("Speed-Test "..rec.retries.."/2") end
-                                end
+                        if current<=0 then
+                            if not rec.paused then
+                                rec.paused=true
+                                if not farmMode then message("Speed pausiert: Bewegung gesperrt.") end
+                            end
+                        elseif current==current and current<math.huge then
+                            if rec.paused then
+                                rec.paused=false
+                                if not farmMode then message("Speed x3 wieder aktiv.") end
+                            end
+                            -- Fixed target from activation: no accumulating multiplication.
+                            -- Only change the local Humanoid property, not server state.
+                            if math.abs(current-rec.target)>=0.01 then
+                                rec.normal=current
+                                pcall(function() h.WalkSpeed=rec.target end)
                             end
                         end
                     end
@@ -782,7 +777,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 7"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 8"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
