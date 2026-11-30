@@ -1,0 +1,468 @@
+-- Roblox Lern-KI 2.0 | Offline | Bewegungsagent
+-- Nur in Erlebnissen verwenden, die Automatisierung erlauben.
+-- Kein LLM, kein Netzwerk, keine Kauf-/Handels-/Remote-/Klickbefehle.
+local Players = game:GetService("Players")
+local WS = game:GetService("Workspace")
+local PF = game:GetService("PathfindingService")
+local Http = game:GetService("HttpService")
+local GS = game:GetService("GuiService")
+local UIS = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local pg = player:WaitForChild("PlayerGui")
+local name = "OfflineLernKI_v2"
+local old = pg:FindFirstChild(name)
+if old then
+    local event = old:FindFirstChild("UnloadSignal")
+    if event and event:IsA("BindableEvent") then event:Fire(); task.wait(0.2) end
+    if old.Parent then warn("Lern-KI: Alte Instanz zuerst entladen."); return end
+end
+if pg:FindFirstChild("OfflineLernKI") then
+    warn("Lern-KI: v1 zuerst STOP druecken und Spiel neu betreten."); return
+end
+local running, dead, epoch = false, false, 0
+local worker, activePath, controls, controlsDisabled
+local connections = {}
+local function connect(signal, callback)
+    local c = signal:Connect(callback)
+    connections[#connections+1] = c
+    return c
+end
+local function char()
+    local c = player.Character
+    if not c then return end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    local r = c:FindFirstChild("HumanoidRootPart")
+    if h and r and h.Health > 0 then return c,h,r end
+end
+local function halt()
+    local _,h,r = char()
+    if h then pcall(function() h:MoveTo(r.Position); h:Move(Vector3.zero,false) end) end
+end
+local function lockControls()
+    if controlsDisabled then return end
+    local ok, result = pcall(function()
+        local ps = player:FindFirstChild("PlayerScripts")
+        local mod = ps and ps:FindFirstChild("PlayerModule")
+        if not mod then return nil end
+        return require(mod):GetControls()
+    end)
+    if ok and result then
+        controls = result
+        controlsDisabled = pcall(function() controls:Disable() end)
+    end
+end
+local function releaseControls()
+    if controlsDisabled and controls then pcall(function() controls:Enable() end) end
+    controlsDisabled = false
+end
+local function destroyPath()
+    if activePath then pcall(function() activePath:Destroy() end); activePath = nil end
+end
+local mem = {v=2, steps=0, wins=0, losses=0, cells={}, edges={}, facts={}}
+local file = "OfflineLernKI_v2_"..tostring(game.PlaceId)..".json"
+local storage = type(readfile)=="function" and type(writefile)=="function"
+local function count(t) local n=0; for _ in pairs(t) do n=n+1 end; return n end
+local function finite(x) return type(x)=="number" and x==x and math.abs(x)<1e12 end
+if storage then
+    local ok,d = pcall(function() return Http:JSONDecode(readfile(file)) end)
+    if ok and type(d)=="table" and d.v==2 then
+        for _,k in ipairs({"steps","wins","losses"}) do if finite(d[k]) then mem[k]=math.max(0,math.floor(d[k])) end end
+        if type(d.cells)=="table" then
+            local n=0
+            for k,v in pairs(d.cells) do
+                if n>=8000 then break end
+                if type(k)=="string" and finite(v) then mem.cells[k]=math.clamp(v,0,10000); n=n+1 end
+            end
+        end
+        if type(d.edges)=="table" then
+            local n=0
+            for k,v in pairs(d.edges) do
+                if n>=10000 then break end
+                if type(k)=="string" and type(v)=="table" and finite(v.n) and finite(v.q) then
+                    mem.edges[k]={n=math.clamp(v.n,0,10000),q=math.clamp(v.q,-10,10)}; n=n+1
+                end
+            end
+        end
+        if type(d.facts)=="table" then
+            local n=0
+            for k,v in pairs(d.facts) do
+                if n>=200 then break end
+                if type(k)=="string" and finite(v) then mem.facts[k]=v; n=n+1 end
+            end
+        end
+    end
+end
+local cellCount, edgeCount = count(mem.cells), count(mem.edges)
+local function save()
+    if storage then
+        local ok = pcall(function() writefile(file,Http:JSONEncode(mem)) end)
+        if not ok then storage=false end
+    end
+end
+local function cell(p)
+    return string.format("%d:%d:%d",math.floor(p.X/12),math.floor(p.Y/10),math.floor(p.Z/12))
+end
+local function mark(p)
+    local k=cell(p)
+    if not mem.cells[k] then
+        if cellCount>=8000 then return end
+        cellCount=cellCount+1
+    end
+    mem.cells[k]=math.min((mem.cells[k] or 0)+1,10000)
+end
+local function learn(a,reward,success)
+    local rec=mem.edges[a.key]
+    if not rec then
+        if edgeCount<10000 then rec={n=0,q=0}; mem.edges[a.key]=rec; edgeCount=edgeCount+1 end
+    end
+    if rec then
+        rec.n=math.min(rec.n+1,10000)
+        rec.q=math.clamp(rec.q+math.clamp(1/math.max(1,rec.n),0.10,1)*(reward-rec.q),-10,10)
+    end
+    mem.steps=mem.steps+1
+    if success then mem.wins=mem.wins+1 else mem.losses=mem.losses+1 end
+    if mem.steps%5==0 then save() end
+end
+local gui=Instance.new("ScreenGui")
+gui.Name=name; gui.ResetOnSpawn=false; gui.DisplayOrder=70; gui.Parent=pg
+local signal=Instance.new("BindableEvent"); signal.Name="UnloadSignal"; signal.Parent=gui
+local panel=Instance.new("Frame")
+panel.Size=UDim2.fromOffset(290,276); panel.Position=UDim2.new(0.5,-145,0,12)
+panel.BackgroundColor3=Color3.fromRGB(20,26,36); panel.Active=true; panel.Parent=gui
+local function round(obj, r) local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,r or 8); c.Parent=obj end
+round(panel,12)
+local function text(parent,t,x,y,w,h,size)
+    local l=Instance.new("TextLabel"); l.BackgroundTransparency=1; l.Text=t
+    l.Position=UDim2.fromOffset(x,y); l.Size=UDim2.fromOffset(w,h)
+    l.TextColor3=Color3.fromRGB(228,234,245); l.Font=Enum.Font.Gotham
+    l.TextSize=size; l.TextWrapped=true; l.Parent=parent; return l
+end
+local function button(parent,t,x,y,w,h,color)
+    local b=Instance.new("TextButton"); b.Text=t; b.Position=UDim2.fromOffset(x,y); b.Size=UDim2.fromOffset(w,h)
+    b.BackgroundColor3=color; b.TextColor3=Color3.new(1,1,1); b.Font=Enum.Font.GothamBold
+    b.TextSize=13; b.Parent=parent; round(b); return b
+end
+local neutral=Color3.fromRGB(49,62,82)
+local title=text(panel,"LERN-KI 2.0 | OFFLINE",10,0,224,40,15); title.Active=true
+local mini=button(panel,"-",244,5,36,30,neutral)
+local body=Instance.new("Frame"); body.BackgroundTransparency=1; body.Size=UDim2.fromOffset(290,236); body.Position=UDim2.fromOffset(0,40); body.Parent=panel
+local safeLabel=text(body,"NUR BEWEGUNG | KEINE KAUFAKTIONEN",8,0,274,20,10); safeLabel.TextColor3=Color3.fromRGB(139,219,174)
+local status=text(body,"Bereit. START zum Erkunden.",8,22,274,35,13)
+local stats=text(body,"",8,60,274,52,12)
+local hint=text(body,"",8,114,274,36,11); hint.TextColor3=Color3.fromRGB(167,188,217)
+local start=button(body,"START",8,155,86,34,Color3.fromRGB(30,113,73))
+local stop=button(body,"STOP",102,155,86,34,neutral)
+local unloadBtn=button(body,"UNLOAD",196,155,86,34,Color3.fromRGB(140,51,58))
+local radiusBtn=button(body,"SCAN: 128",8,196,130,32,neutral)
+local modeBtn=button(body,"ZIEL: AUTO",146,196,136,32,neutral)
+local ranges={64,128,192}; local ri=2
+local autoGoal=true
+local miniState=false
+local function show()
+    if dead then return end
+    stats.Text=string.format("Versuche: %d | Erfolg: %d | Fehler: %d\nOrte: %d | Routen: %d\nSpeicher: %s",mem.steps,mem.wins,mem.losses,cellCount,edgeCount,storage and "Datei" or "Sitzung")
+end
+local function say(t) if not dead then status.Text=t end end
+show()
+connect(mini.Activated,function()
+    miniState=not miniState; body.Visible=not miniState
+    panel.Size=UDim2.fromOffset(290,miniState and 40 or 276); mini.Text=miniState and "+" or "-"
+end)
+local drag, dragOrigin, panelOrigin
+connect(title.InputBegan,function(i)
+    if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then
+        drag=i; dragOrigin=i.Position; panelOrigin=panel.AbsolutePosition
+    end
+end)
+connect(UIS.InputChanged,function(i)
+    if not drag then return end
+    if i~=drag and not (drag.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseMovement) then return end
+    local delta=i.Position-dragOrigin
+    local size=gui.AbsoluteSize
+    panel.Position=UDim2.fromOffset(math.clamp(panelOrigin.X+delta.X,0,math.max(0,size.X-290)),math.clamp(panelOrigin.Y+delta.Y,0,math.max(0,size.Y-panel.AbsoluteSize.Y)))
+end)
+connect(UIS.InputEnded,function(i) if i==drag then drag=nil end end)
+connect(radiusBtn.Activated,function() ri=ri%#ranges+1; radiusBtn.Text="SCAN: "..ranges[ri] end)
+connect(modeBtn.Activated,function() autoGoal=not autoGoal; modeBtn.Text=autoGoal and "ZIEL: AUTO" or "ZIEL: ERKUNDEN" end)
+-- Never interact with other GUI. Shop text is information only, not an action.
+local shopWords={"robux","gamepass","game pass","purchase","checkout","payment","buy","shop","store","kauf","zahlung","trade","handel","premium","donat","spende","marketplace"}
+local goalWords={"checkpoint","objective","quest","finish","goal","exit","stage","ziel","ausgang","aufgabe"}
+local dangerWords={"lava","killbrick","killpart","death","damage","hazard","spike","toxic","acid","abgrund"}
+local progressWords={"level","stage","checkpoint","xp","experience","quest","progress","score","punkte","wins"}
+local function matches(t,words)
+    t=string.lower(t or "")
+    for _,w in ipairs(words) do if string.find(t,w,1,true) then return true end end
+    return false
+end
+local function named(obj,words)
+    for _=1,4 do
+        if not obj or obj==WS then break end
+        if matches(obj.Name,words) then return true end
+        obj=obj.Parent
+    end
+    return false
+end
+local coreChecked=-math.huge; local coreModal=false
+local function menuOpen()
+    local ok,v=pcall(function() return GS.MenuIsOpen end)
+    if ok and v==true then return true end
+    if os.clock()-coreChecked>=0.8 then
+        coreChecked=os.clock(); coreModal=false
+        -- Read-only, best-effort inspection; CoreGui can be inaccessible.
+        pcall(function()
+            local cg=game:GetService("CoreGui")
+            for _,o in ipairs(cg:GetDescendants()) do
+                if o:IsA("GuiObject") and matches(o.Name,{"purchaseprompt","purchase dialog","purchaseDialog","purchaseconfirm","paymentdialog"}) then
+                    local node=o; local shown=true
+                    while node and node~=cg do
+                        if node:IsA("GuiObject") and not node.Visible then shown=false; break end
+                        if node:IsA("ScreenGui") and not node.Enabled then shown=false; break end
+                        node=node.Parent
+                    end
+                    if shown and node==cg then coreModal=true; break end
+                end
+            end
+        end)
+    end
+    return coreModal
+end
+local function visible(obj)
+    local p=obj
+    while p and p~=pg do
+        if p:IsA("GuiObject") and not p.Visible then return false end
+        if p:IsA("ScreenGui") and not p.Enabled then return false end
+        p=p.Parent
+    end
+    return p==pg
+end
+local lastUI=-math.huge; local uiShop=false; local uiHint=""; local uiModal=false
+local function inspectUI()
+    if os.clock()-lastUI<1 then return uiShop,uiHint,uiModal end
+    lastUI=os.clock(); uiShop=false; uiHint=""; uiModal=false
+    local seen=0
+    for _,o in ipairs(pg:GetDescendants()) do
+        if seen>=1200 then break end
+        seen=seen+1
+        if not o:IsDescendantOf(gui) and (o:IsA("TextLabel") or o:IsA("TextButton")) and visible(o) then
+            if matches(o.Text,shopWords) then
+                uiShop=true
+                -- A shop button alone is not a modal. Only detect named visible dialog ancestors.
+                local p=o.Parent
+                for _=1,4 do
+                    if not p or p==pg then break end
+                    if p:IsA("GuiObject") and matches(p.Name,{"dialog","modal","purchaseprompt","checkout","confirm"}) then uiModal=true; break end
+                    p=p.Parent
+                end
+            elseif uiHint=="" and matches(o.Text,goalWords) then
+                uiHint=o.Text:sub(1,85)
+            end
+        end
+    end
+    return uiShop,uiHint,uiModal
+end
+local function progress()
+    local d={}; local n=0
+    local ls=player:FindFirstChild("leaderstats")
+    if ls then for _,o in ipairs(ls:GetChildren()) do
+        if n>=30 then break end
+        if (o:IsA("NumberValue") or o:IsA("IntValue")) and matches(o.Name,progressWords) and not matches(o.Name,shopWords) and finite(o.Value) then
+            d[o.Name]=o.Value; n=n+1
+        end
+    end end
+    return d
+end
+local function progressReward(before,after)
+    local r=0
+    for k,v in pairs(after) do
+        if before[k] then r=r+math.clamp(v-before[k],-2,2) end
+        if mem.facts[k] or count(mem.facts)<200 then mem.facts[k]=math.max(mem.facts[k] or v,v) end
+    end
+    return math.clamp(r,-4,4)
+end
+local function rayParams(c)
+    local p=RaycastParams.new(); p.FilterType=Enum.RaycastFilterType.Exclude; p.FilterDescendantsInstances={c}; p.RespectCanCollide=true; return p
+end
+local function floorAt(p,rp)
+    local ray=WS:Raycast(p+Vector3.new(0,7,0),Vector3.new(0,-30,0),rp)
+    if ray and ray.Material~=Enum.Material.Water and not named(ray.Instance,dangerWords) and not named(ray.Instance,shopWords) then return ray.Position end
+end
+local function flat(p) return Vector3.new(p.X,0,p.Z) end
+local function nearShop(p,shops)
+    for _,q in ipairs(shops) do if (flat(p)-flat(q)).Magnitude<13 and math.abs(p.Y-q.Y)<15 then return true end end
+    return false
+end
+local function nearestShop(p,shops)
+    local d=math.huge
+    for _,q in ipairs(shops) do if math.abs(p.Y-q.Y)<15 then d=math.min(d,(flat(p)-flat(q)).Magnitude) end end
+    return d
+end
+local function scan(c,r,rad)
+    local op=OverlapParams.new(); op.FilterType=Enum.RaycastFilterType.Exclude; op.FilterDescendantsInstances={c}; op.MaxParts=350
+    local shops,goals={},{}
+    local ok,parts=pcall(function() return WS:GetPartBoundsInRadius(r.Position,rad,op) end)
+    if ok then for _,p in ipairs(parts) do
+        if named(p,shopWords) then
+            if #shops<80 then shops[#shops+1]=p.Position end
+        elseif #goals<30 and named(p,goalWords) and not named(p,dangerWords) then goals[#goals+1]=p.Position end
+    end end
+    -- Touch-based purchase zones can exist; do not intentionally approach recognized shop areas.
+    local rp=rayParams(c); local opts={}; local seen={}; local from=cell(floorAt(r.Position,rp) or r.Position)
+    local function add(p,isGoal)
+        local f=floorAt(p,rp); if not f or nearShop(f,shops) then return end
+        local k=cell(f); if k==from or seen[k] then return end
+        seen[k]=true
+        local key=from..">"..k; local rec=mem.edges[key] or {q=0,n=0}
+        local novelty=1/(1+(mem.cells[k] or 0))
+        local dist=(f-r.Position).Magnitude
+        local score=rec.q+2.2*novelty+1.1/math.sqrt(1+rec.n)+0.4*dist/rad+(isGoal and 2.0 or 0)+math.random()*0.20
+        if nearestShop(r.Position,shops)<13 then score=score+math.min(4,(nearestShop(f,shops)-nearestShop(r.Position,shops))/6) end
+        opts[#opts+1]={pos=f,key=key,score=score,goal=isGoal}
+    end
+    -- 16 directions, three distances: 48 sample points, plus named objectives.
+    for _,d in ipairs({math.max(12,rad/4),rad/2,rad}) do
+        for i=0,15 do
+            local a=i*math.pi/8
+            add(r.Position+Vector3.new(math.cos(a)*d,0,math.sin(a)*d),false)
+        end
+    end
+    if autoGoal then for _,p in ipairs(goals) do
+        -- Approach rather than click or activate the object.
+        local dir=flat(r.Position-p); if dir.Magnitude>0.1 then add(p+dir.Unit*4,true) end
+    end end
+    table.sort(opts,function(a,b) return a.score>b.score end)
+    return opts,shops,#goals,rp
+end
+local function live(g) return not dead and running and g==epoch and gui.Parent~=nil end
+local function stopWorker(message)
+    running=false; epoch=epoch+1
+    if worker then pcall(task.cancel,worker); worker=nil end
+    destroyPath(); halt(); releaseControls(); save(); say(message); show()
+end
+local function waypoints(c,h,r,a,shops)
+    destroyPath()
+    local path=PF:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,AgentCanClimb=false,WaypointSpacing=4})
+    activePath=path
+    local ok=pcall(function() path:ComputeAsync(r.Position,a.pos) end)
+    if not ok or path.Status~=Enum.PathStatus.Success then destroyPath(); return nil end
+    local pts=path:GetWaypoints(); destroyPath()
+    local escaping=nearShop(r.Position,shops); local prev=r.Position
+    for _,w in ipairs(pts) do
+        local length=(w.Position-prev).Magnitude
+        for i=1,math.max(1,math.ceil(length/3)) do
+            local p=prev:Lerp(w.Position,i/math.max(1,math.ceil(length/3)))
+            if escaping then
+                if nearestShop(p,shops)+0.5<nearestShop(prev,shops) then return nil end
+                if not nearShop(p,shops) then escaping=false end
+            elseif nearShop(p,shops) then return nil end
+        end
+        prev=w.Position
+    end
+    return pts
+end
+local function follow(g,c,h,r,pts,rp)
+    local startPos=r.Position; local shopAtStart=uiModal
+    local began=os.clock()
+    for i,w in ipairs(pts) do
+        if not live(g) then return "cancel" end
+        if player.Character~=c or h.Health<=0 then return "death" end
+        if (flat(r.Position)-flat(w.Position)).Magnitude>2 or math.abs(r.Position.Y-w.Position.Y)>5 then
+            local deadline=os.clock()+math.clamp((r.Position-w.Position).Magnitude/math.max(6,h.WalkSpeed)*3+1,2,6)
+            local lastMove=os.clock(); local lastPos=r.Position; local jumped=false
+            while live(g) do
+                if player.Character~=c or h.Health<=0 then return "death" end
+                local _,_,modal=inspectUI()
+                if menuOpen() then halt(); return "pause" end
+                -- Never click/dismiss a menu. Replan once on a new shop dialog.
+                if modal and not shopAtStart then halt(); return "replan" end
+                local dist=(flat(r.Position)-flat(w.Position)).Magnitude
+                if dist<2.2 and math.abs(r.Position.Y-w.Position.Y)<5 then break end
+                if os.clock()>deadline or os.clock()-began>20 then return "blocked" end
+                local direction=flat(w.Position-r.Position)
+                if direction.Magnitude>0.1 then
+                    local obstacle=WS:Raycast(r.Position,direction.Unit*math.min(3,direction.Magnitude),rp)
+                    if obstacle and (named(obstacle.Instance,shopWords) or named(obstacle.Instance,dangerWords)) then return "blocked" end
+                    local ahead=r.Position+direction.Unit*math.min(4,direction.Magnitude)
+                    if not floorAt(ahead,rp) and w.Action~=Enum.PathWaypointAction.Jump then return "blocked" end
+                    h:Move(direction.Unit,false)
+                end
+                if w.Action==Enum.PathWaypointAction.Jump and not jumped then h.Jump=true; jumped=true end
+                if (r.Position-lastPos).Magnitude>0.8 then lastPos=r.Position; lastMove=os.clock() end
+                if os.clock()-lastMove>1.3 then
+                    if not jumped and floorAt(r.Position,rp) then h.Jump=true; jumped=true; lastMove=os.clock() else return "blocked" end
+                end
+                task.wait(0.10)
+            end
+            if not live(g) then return "cancel" end
+            mark(floorAt(r.Position,rp) or r.Position)
+        end
+    end
+    return (flat(r.Position)-flat(startPos)).Magnitude>2 and "success" or "blocked"
+end
+local function loop(g)
+    while live(g) do
+        local c,h,r=char()
+        if menuOpen() then halt(); say("Roblox-Dialog: warte, KI bleibt aktiv."); task.wait(0.6)
+        elseif not c then say("Warte auf Respawn ..."); task.wait(0.6)
+        else
+            local shop,ui=inspectUI()
+            hint.Text=(shop and "Shop-Hinweis ignoriert. " or "")..(ui~="" and ui or "Suche Wege und Ziele ...")
+            say("Scan: "..ranges[ri].." Studs ...")
+            local opts,shops,goals,rp=scan(c,r,ranges[ri])
+            if not live(g) then return end
+            local chosen,pts
+            local tries=math.min(5,#opts)
+            for i=1,tries do
+                if not live(g) then return end
+                if menuOpen() then break end
+                local a=opts[i]; local p=waypoints(c,h,r,a,shops)
+                if not live(g) then return end
+                if p then chosen,pts=a,p; break end
+                learn(a,-2,false)
+                task.wait(0.05)
+            end
+            if chosen then
+                local before=progress(); local p0=r.Position; local hp=h.Health
+                local new=not mem.cells[cell(chosen.pos)]
+                say((chosen.goal and "Erkunde erkanntes Ziel" or "Erkunde neue Route").." | "..goals.." Hinweise")
+                local result=follow(g,c,h,r,pts,rp); halt()
+                if not live(g) then return end
+                if result~="pause" and result~="replan" and result~="cancel" then
+                    local success=result=="success" and (flat(r.Position)-flat(chosen.pos)).Magnitude<6
+                    local reward=success and (new and 3 or 1) or (result=="death" and -6 or -3)
+                    if h.Health<hp then reward=reward-2 end
+                    reward=reward+progressReward(before,progress())
+                    mark(floorAt(p0,rp) or p0); if r.Parent then mark(floorAt(r.Position,rp) or r.Position) end
+                    learn(chosen,reward,success)
+                end
+                show(); task.wait(0.2)
+            else
+                halt(); show(); say("Kein sicherer Pfad. Suche erneut ...")
+                task.wait(1.0)
+            end
+        end
+    end
+end
+connect(start.Activated,function()
+    if dead or running then return end
+    running=true; epoch=epoch+1; local g=epoch
+    lockControls(); if not live(g) then if not running then releaseControls() end; return end; say("KI gestartet.")
+    worker=task.spawn(function()
+        local ok,err=pcall(loop,g)
+        if live(g) then
+            running=false; worker=nil; destroyPath(); halt(); releaseControls(); save()
+            say(ok and "KI beendet." or "Fehler: "..tostring(err):sub(1,110)); show()
+        end
+    end)
+end)
+connect(stop.Activated,function() if not dead then stopWorker("Pausiert. Gedächtnis gespeichert, falls verfügbar.") end end)
+local function unload(external)
+    if dead then return end
+    stopWorker("Entladen ..."); dead=true
+    for _,c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+    table.clear(connections)
+    if not external and gui.Parent then gui:Destroy() end
+end
+connect(unloadBtn.Activated,function() unload(false) end)
+connect(signal.Event,function() unload(false) end)
+connect(gui.Destroying,function() if not dead then unload(true) end end)
+-- No external updates, remote execution, purchases, clicks or prompt interactions.
