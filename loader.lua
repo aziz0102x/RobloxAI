@@ -1,4 +1,4 @@
--- Roblox Lern-KI 2.2 | Offline | Bewegungsagent
+-- Roblox Lern-KI 3.0 | Offline | Adaptiver Bewegungs- und Beobachtungsagent
 -- Nur in Erlebnissen verwenden, die Automatisierung erlauben.
 -- Kein LLM, kein Netzwerk, keine Kauf-/Handels-/Remote-/Klickbefehle.
 local Players = game:GetService("Players")
@@ -127,7 +127,7 @@ local gui=Instance.new("ScreenGui")
 gui.Name=name; gui.ResetOnSpawn=false; gui.DisplayOrder=70; gui.Parent=pg
 local signal=Instance.new("BindableEvent"); signal.Name="UnloadSignal"; signal.Parent=gui
 local panel=Instance.new("Frame")
-panel.Size=UDim2.fromOffset(290,276); panel.Position=UDim2.new(0.5,-145,0,12)
+panel.Size=UDim2.fromOffset(290,276); panel.Position=UDim2.new(0,10,0,12)
 panel.BackgroundColor3=Color3.fromRGB(20,26,36); panel.Active=true; panel.Parent=gui
 local function round(obj, r) local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,r or 8); c.Parent=obj end
 round(panel,12)
@@ -143,7 +143,7 @@ local function button(parent,t,x,y,w,h,color)
     b.TextSize=13; b.Parent=parent; round(b); return b
 end
 local neutral=Color3.fromRGB(49,62,82)
-local title=text(panel,"LERN-KI 2.2 | OFFLINE",10,0,224,40,15); title.Active=true
+local title=text(panel,"LERN-KI 3.0 | OFFLINE",10,0,224,40,15); title.Active=true
 local mini=button(panel,"-",244,5,36,30,neutral)
 local body=Instance.new("Frame"); body.BackgroundTransparency=1; body.Size=UDim2.fromOffset(290,236); body.Position=UDim2.fromOffset(0,40); body.Parent=panel
 local safeLabel=text(body,"NUR BEWEGUNG | KEINE KAUFAKTIONEN",8,0,274,20,10); safeLabel.TextColor3=Color3.fromRGB(139,219,174)
@@ -153,9 +153,9 @@ local hint=text(body,"",8,114,274,36,11); hint.TextColor3=Color3.fromRGB(167,188
 local start=button(body,"START",8,155,86,34,Color3.fromRGB(30,113,73))
 local stop=button(body,"STOP",102,155,86,34,neutral)
 local unloadBtn=button(body,"UNLOAD",196,155,86,34,Color3.fromRGB(140,51,58))
-local radiusBtn=button(body,"SCAN: 128",8,196,130,32,neutral)
+local radiusBtn=button(body,"SCAN: 192",8,196,130,32,neutral)
 local modeBtn=button(body,"ZIEL: AUTO",146,196,136,32,neutral)
-local ranges={64,128,192}; local ri=2
+local ranges={64,128,192,256}; local ri=3
 local autoGoal=true
 local miniState=false
 local function show()
@@ -178,7 +178,7 @@ connect(UIS.InputChanged,function(i)
     if not drag then return end
     if i~=drag and not (drag.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseMovement) then return end
     local delta=i.Position-dragOrigin
-    local size=gui.AbsoluteSize
+    local cam=WS.CurrentCamera; local size=cam and cam.ViewportSize or Vector2.new(800,600)
     panel.Position=UDim2.fromOffset(math.clamp(panelOrigin.X+delta.X,0,math.max(0,size.X-290)),math.clamp(panelOrigin.Y+delta.Y,0,math.max(0,size.Y-panel.AbsoluteSize.Y)))
 end)
 connect(UIS.InputEnded,function(i) if i==drag then drag=nil end end)
@@ -188,7 +188,19 @@ connect(modeBtn.Activated,function() autoGoal=not autoGoal; modeBtn.Text=autoGoa
 local shopWords={"robux","gamepass","game pass","purchase","checkout","payment","buy","shop","store","kauf","zahlung","trade","handel","premium","donat","spende","marketplace"}
 local goalWords={"checkpoint","objective","quest","finish","goal","exit","stage","ziel","ausgang","aufgabe"}
 local dangerWords={"lava","killbrick","killpart","death","damage","hazard","spike","toxic","acid","abgrund"}
-local progressWords={"level","stage","checkpoint","xp","experience","quest","progress","score","punkte","wins","strength","power","muscle","energy","speed","distance","coins","cash","gems","kills","round","wave","laps","rebirth","blocks","ore","wood","fish","harvest","stamina","trophies"}
+local progressWords={"level","stage","checkpoint","xp","experience","quest","progress","score","punkte","wins","strength","power","muscle","distance","coins","cash","gems","kills","round","wave","laps","rebirth","blocks","ore","wood","fish","harvest","trophies","stars","points","staerke","kraft","muenzen"}
+local noMetricWords={"robux","premium","purchase","price","cost","trade","shop","timer","cooldown","countdown","health","damage","speed","energy","stamina","max","required","target","best","record","multiplier","boost"}
+local numericUI={}; local metricCount=0
+local recentCells={}; local cooldown={}; local attempts=0; local stalls=0
+local lastGain=0; local lastMetric=""; local plan="Beobachten"
+local function parseNumber(t)
+    local digits,suffix=t:match("^%s*([%d%.%,]+)%s*([kKmMbBtT]?)%s*$")
+    if not digits then return nil end
+    local multiplier=({k=1e3,m=1e6,b=1e9,t=1e12})[string.lower(suffix)] or 1
+    if multiplier==1 then digits=digits:gsub(",","") else digits=digits:gsub(",",".") end
+    local v=tonumber(digits)
+    if v and finite(v*multiplier) then return v*multiplier end
+end
 -- Evidence-based hypotheses, not a language model. Unknown stays unknown.
 local types={
     {id="training",label="Trainings-Simulator",goal="Staerke/Power steigern",terms={"strength","muscle","train","workout","gym","lift","punch","dumbbell","power","rebirth"},targets={"training","gym","workout","dumbbell","treadmill","exercise","practice","strength","lift"}},
@@ -256,7 +268,7 @@ end
 local lastUI=-math.huge; local uiShop=false; local uiHint=""; local uiModal=false
 local function inspectUI()
     if os.clock()-lastUI<1 then return uiShop,uiHint,uiModal end
-    lastUI=os.clock(); uiShop=false; uiHint=""; uiModal=false; uiEvidence={}
+    lastUI=os.clock(); uiShop=false; uiHint=""; uiModal=false; uiEvidence={}; numericUI={}; local metricSeen=0
     local seen=0
     for _,o in ipairs(pg:GetDescendants()) do
         if seen>=1200 then break end
@@ -273,6 +285,15 @@ local function inspectUI()
                 end
             else
                 addEvidence(uiEvidence,o.Text,2)
+                if metricSeen<40 and o:IsA("TextLabel") then
+                    local label,num=o.Text:match("^%s*([%a%s_]+)%s*:%s*(.+)$")
+                    if not label then label=o.Name; num=o.Text end
+                    local value=parseNumber(num)
+                    if value and matches(label,progressWords) and not matches(label,noMetricWords) then
+                        local k="ui:"..string.lower(label):sub(1,60)
+                        if numericUI[k]==nil then numericUI[k]=value; metricSeen=metricSeen+1 end
+                    end
+                end
                 if uiHint=="" and matches(o.Text,goalWords) then uiHint=o.Text:sub(1,85) end
             end
         end
@@ -280,14 +301,19 @@ local function inspectUI()
     return uiShop,uiHint,uiModal
 end
 local function progress()
-    local d={}; local n=0
+    local d={}; local n=0; local known={}
+    local function put(key,value)
+        local k=string.lower(key)
+        if n>=60 or not finite(value) or not matches(k,progressWords) or matches(k,noMetricWords) or matches(k,shopWords) then return end
+        if not known[k] then d[k]=value; known[k]=true; n=n+1 end
+    end
     local ls=player:FindFirstChild("leaderstats")
     if ls then for _,o in ipairs(ls:GetChildren()) do
-        if n>=30 then break end
-        if (o:IsA("NumberValue") or o:IsA("IntValue")) and matches(o.Name,progressWords) and not matches(o.Name,shopWords) and finite(o.Value) then
-            d[o.Name]=o.Value; n=n+1
-        end
+        if o:IsA("NumberValue") or o:IsA("IntValue") then put(o.Name,o.Value) end
     end end
+    for k,v in pairs(player:GetAttributes()) do put(k,v) end
+    for k,v in pairs(numericUI) do put(k:sub(4),v) end
+    metricCount=n
     return d
 end
 local function classify(values,world)
@@ -312,12 +338,33 @@ local function classify(values,world)
     else profile=nil; certainty=0 end
 end
 local function progressReward(before,after)
-    local r=0
+    local r=0; local improved=""
     for k,v in pairs(after) do
-        if before[k] then r=r+math.clamp(v-before[k],-2,2) end
-        if mem.facts[k] or count(mem.facts)<200 then mem.facts[k]=math.max(mem.facts[k] or v,v) end
+        if before[k]~=nil then
+            local delta=v-before[k]
+            if delta>0 then r=r+math.min(2,1+math.log(1+delta)/8); if improved=="" then improved=k end
+            elseif delta<0 then r=r-0.5 end
+        end
+        local key="best:"..k
+        if mem.facts[key] or count(mem.facts)<180 then mem.facts[key]=math.max(mem.facts[key] or v,v) end
     end
-    return math.clamp(r,-4,4)
+    return math.clamp(r,-4,6),improved
+end
+local function rememberFact(k,v)
+    if mem.facts[k] or count(mem.facts)<195 then mem.facts[k]=v end
+end
+local function rememberCell(k)
+    recentCells[#recentCells+1]=k
+    if #recentCells>12 then table.remove(recentCells,1) end
+end
+local function repeats(k)
+    local n=0
+    for _,v in ipairs(recentCells) do if v==k then n=n+1 end end
+    return n
+end
+local function pruneCooldown()
+    local now=os.clock()
+    for k,v in pairs(cooldown) do if v<=now then cooldown[k]=nil end end
 end
 local function rayParams(c)
     local p=RaycastParams.new(); p.FilterType=Enum.RaycastFilterType.Exclude; p.FilterDescendantsInstances={c}; p.RespectCanCollide=true; return p
@@ -337,22 +384,22 @@ local function nearestShop(p,shops)
     return d
 end
 local function scan(c,r,rad)
-    local op=OverlapParams.new(); op.FilterType=Enum.RaycastFilterType.Exclude; op.FilterDescendantsInstances={c}; op.MaxParts=350
+    local op=OverlapParams.new(); op.FilterType=Enum.RaycastFilterType.Exclude; op.FilterDescendantsInstances={c}; op.MaxParts=900
     local shops,goals={},{}
     local world={}; local safeParts={}
     local ok,parts=pcall(function() return WS:GetPartBoundsInRadius(r.Position,rad,op) end)
     if ok then for _,p in ipairs(parts) do
         if named(p,shopWords) then
-            if #shops<80 then shops[#shops+1]=p.Position end
+            if #shops<240 then shops[#shops+1]=p.Position end
         elseif not named(p,dangerWords) then
-            if #safeParts<350 then safeParts[#safeParts+1]=p end
+            if #safeParts<900 then safeParts[#safeParts+1]=p end
             local obj=p
             for _=1,3 do if not obj or obj==WS then break end; addEvidence(world,obj.Name,1); obj=obj.Parent end
         end
     end end
     lastWorldEvidence=world; classify(progress(),world)
     for _,p in ipairs(safeParts) do
-        if #goals<60 and (named(p,goalWords) or (profile and named(p,profile.targets))) then goals[#goals+1]=p.Position end
+        if #goals<100 and (named(p,goalWords) or (profile and named(p,profile.targets))) then goals[#goals+1]=p.Position end
     end
     -- Touch-based purchase zones can exist; do not intentionally approach recognized shop areas.
     local rp=rayParams(c); local opts={}; local seen={}; local from=cell(floorAt(r.Position,rp) or r.Position)
@@ -364,14 +411,17 @@ local function scan(c,r,rad)
             return
         end
         local key=from..">"..k; local rec=mem.edges[key] or {q=0,n=0}
+        if cooldown[key] and cooldown[key]>os.clock() then return end
         local novelty=1/(1+(mem.cells[k] or 0))
         local dist=(f-r.Position).Magnitude
-        local score=rec.q+2.2*novelty+1.1/math.sqrt(1+rec.n)-0.9*math.abs(dist-22)/math.max(22,rad)+(isGoal and 0.8 or 0)+math.random()*0.20
+        local goalBonus=isGoal and 1.4 or 0
+        local score=rec.q+3*novelty+1.2/math.sqrt(1+rec.n)-1.5*math.abs(dist-22)/math.max(22,rad)+goalBonus-1.2*repeats(k)+math.random()*0.30
+        if stalls>=3 then score=score-0.025*dist+2*novelty end
         if nearestShop(r.Position,shops)<13 then score=score+math.min(4,(nearestShop(f,shops)-nearestShop(r.Position,shops))/6) end
         local option={pos=f,key=key,score=score,goal=isGoal}; opts[#opts+1]=option; seen[k]=option
     end
     -- 16 directions, three distances: 48 sample points, plus named objectives.
-    for _,d in ipairs({12,22,36,math.max(40,rad/2),rad}) do
+    for _,d in ipairs({8,14,22,36,math.max(40,rad/2),rad}) do
         for i=0,15 do
             local a=i*math.pi/8
             add(r.Position+Vector3.new(math.cos(a)*d,0,math.sin(a)*d),false)
@@ -391,6 +441,26 @@ local function stopWorker(message)
     if worker then pcall(task.cancel,worker); worker=nil end
     destroyPath(); halt(); releaseControls(); save(); say(message); show()
 end
+-- Fallback only on short, unobstructed, continuous safe ground.
+local function directPath(c,h,r,a,shops)
+    local rp=rayParams(c); local from=r.Position
+    local dir=flat(a.pos-from); local distance=dir.Magnitude
+    if distance<3 or distance>28 or nearShop(from,shops) then return nil end
+    local lastFloor=floorAt(from,rp)
+    if not lastFloor then return nil end
+    local points={}; local samples=math.ceil(distance/2)
+    for i=1,samples do
+        local p=from+dir*(i/samples)
+        local ground=floorAt(p,rp)
+        if not ground or nearShop(ground,shops) or math.abs(ground.Y-lastFloor.Y)>1.8 then return nil end
+        local head=ground+Vector3.new(0,math.max(2,h.HipHeight+r.Size.Y/2),0)
+        local previous=lastFloor+Vector3.new(0,math.max(2,h.HipHeight+r.Size.Y/2),0)
+        if WS:Raycast(previous,head-previous,rp) then return nil end
+        points[#points+1]={Position=ground,Action=Enum.PathWaypointAction.Walk}
+        lastFloor=ground
+    end
+    return points
+end
 local function waypoints(c,h,r,a,shops)
     destroyPath()
     local path=PF:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,AgentCanClimb=false,WaypointSpacing=4})
@@ -399,7 +469,7 @@ local function waypoints(c,h,r,a,shops)
     local ok=pcall(function() path:ComputeAsync(r.Position,a.pos+Vector3.new(0,lift,0)) end)
     if not ok or path.Status~=Enum.PathStatus.Success then
         local why=ok and tostring(path.Status) or "ComputeAsync"
-        destroyPath(); return nil,why
+        destroyPath(); return directPath(c,h,r,a,shops),why
     end
     local pts=path:GetWaypoints(); destroyPath()
     local escaping=nearShop(r.Position,shops); local prev=r.Position
@@ -458,19 +528,41 @@ local function follow(g,c,h,r,pts,rp)
 end
 local function loop(g)
     while live(g) do
+        pruneCooldown()
         local c,h,r=char()
         if menuOpen() then halt(); say("Roblox-Dialog: warte, KI bleibt aktiv."); task.wait(0.6)
         elseif not c then say("Warte auf Respawn ..."); task.wait(0.6)
         else
             local shop,ui=inspectUI()
+            lockControls()
             hint.Text=(shop and "Shop-Hinweis ignoriert. " or "")..(ui~="" and ui or "Suche Wege und Ziele ...")
             say("Scan: "..ranges[ri].." Studs ...")
             local opts,shops,goals,rp=scan(c,r,ranges[ri])
             if not live(g) then return end
-            local label=profile and (profile.label.." | "..profile.goal) or "Spieltyp unklar: beobachte und teste Wege"
-            hint.Text=label..(shop and "\nShop ignoriert" or "")
+            local label=profile and (profile.label.." | "..profile.goal) or "Spieltyp unklar: sammle Hinweise"
+            hint.Text=label.."\nWerte: "..metricCount..(shop and " | Shop ignoriert" or "")
             local chosen,pts
-            local tries=math.min(8,#opts)
+            attempts=attempts+1
+            local current=floorAt(r.Position,rp) or r.Position
+            local idleKey=cell(current)..">idle"
+            local idle=mem.edges[idleKey]
+            local shouldObserve=autoGoal and not nearShop(current,shops) and (attempts%6==0 or (idle and idle.q>1.5 and attempts%3==0))
+            if shouldObserve then
+                halt(); inspectUI(); local before=progress(); local hp=h.Health
+                say("Teste: Warten / passiver Fortschritt")
+                local deadline=os.clock()+3
+                while live(g) and os.clock()<deadline and not menuOpen() and player.Character==c and h.Health>0 do task.wait(0.25) end
+                if not live(g) then return end
+                if not menuOpen() and player.Character==c and h.Health>0 then
+                    inspectUI(); local gain,k=progressReward(before,progress())
+                    local good=gain>0 and h.Health>=hp
+                    learn({key=idleKey},good and gain+0.5 or -0.8,good)
+                    lastGain=gain; lastMetric=k
+                    if good then say("Passiver Fortschritt: "..k) else say("Warten ohne Fortschritt") end
+                    show()
+                end
+            end
+            local tries=math.min(10,#opts)
             local why="Keine sicheren Ziele"
             for i=1,tries do
                 if not live(g) then return end
@@ -479,11 +571,11 @@ local function loop(g)
                 why=reason or why
                 if not live(g) then return end
                 if p then chosen,pts=a,p; break end
-                learn(a,-2,false)
+                learn(a,-2,false); cooldown[a.key]=os.clock()+20
                 task.wait(0.05)
             end
             if chosen then
-                local before=progress(); local p0=r.Position; local hp=h.Health
+                inspectUI(); local before=progress(); local p0=r.Position; local hp=h.Health
                 local new=not mem.cells[cell(chosen.pos)]
                 say((chosen.goal and "Erkunde erkanntes Ziel" or "Erkunde neue Route").." | "..goals.." Hinweise")
                 local result=follow(g,c,h,r,pts,rp); halt()
@@ -495,12 +587,14 @@ local function loop(g)
                     local reward=success and (new and 3 or 1) or (partial and 0.5 or (result=="death" and -6 or -3))
                     say(string.format("%s | %.1f Studs",success and "Ziel erreicht" or (partial and "Teilweg" or result),moved))
                     if h.Health<hp then reward=reward-2 end
-                    local after=progress(); local gain=progressReward(before,after)
-                    reward=reward+gain
+                    inspectUI(); local after=progress(); local gain,metric=progressReward(before,after)
+                    lastGain=gain; lastMetric=metric
+                    reward=reward+gain*1.8
+                    if success or partial then stalls=0; rememberCell(cell(floorAt(r.Position,rp) or r.Position)) else stalls=stalls+1; cooldown[chosen.key]=os.clock()+25 end
                     if gain>0 and profile then
                         local k="gain_"..profile.id
-                        mem.facts[k]=math.min(100000,(mem.facts[k] or 0)+gain)
-                        say("Fortschritt beobachtet | "..profile.label)
+                        rememberFact(k,math.min(100000,(mem.facts[k] or 0)+gain))
+                        say("Fortschritt: "..metric.." | "..profile.label)
                     elseif profile and profile.id=="training" and gain==0 and moved>=5 then
                         say("Training erkannt | Bewegung allein ohne Fortschritt")
                     end
@@ -509,8 +603,8 @@ local function loop(g)
                 end
                 show(); task.wait(0.8)
             else
-                halt(); show(); say("Pfad fehlt: "..why)
-                task.wait(1.0)
+                halt(); stalls=stalls+1; show(); say("Pfad fehlt: "..why)
+                task.wait(math.min(3,1+stalls*0.2))
             end
         end
     end
