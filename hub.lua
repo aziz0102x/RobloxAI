@@ -1,6 +1,6 @@
--- Inxv Hub v2.9 | Mobile-first module launcher
+-- Inxv Hub v3.0 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
--- No purchase, trading, remote interaction or external AI services.
+-- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
 local TS=game:GetService("TweenService")
 local PF=game:GetService("PathfindingService")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 2 . 9",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 0",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -321,8 +321,8 @@ local titan={
         local clickBtn
         local clickEnabled=false
         local clickCount=0
-        local clickInput
-        local clickBackend
+        local clickRemote
+        local clickEpoch=0
         local speedRecord=nil
         local function restoreSpeed()
             local rec=speedRecord; speedRecord=nil
@@ -369,8 +369,10 @@ local titan={
         end
         local function setClick(v)
             clickEnabled=v
+            clickEpoch=clickEpoch+1
+            clickRemote=nil
             if clickBtn and clickBtn.Parent then
-                clickBtn.Text=v and "AUTOCLICK: AN" or "AUTOCLICK: AUS"
+                clickBtn.Text=v and "SERVERCLICK: AN" or "SERVERCLICK: AUS"
                 clickBtn.TextColor3=v and C.green or C.white
             end
         end
@@ -659,11 +661,11 @@ local titan={
             speedBtn.Text=speedEnabled and "SPEED x3: AN" or "SPEED x3: AUS"
             speedBtn.TextColor3=speedEnabled and C.green or C.white
         end,pageConnections,C.card)
-        clickBtn=ctx.button(farm,"AUTOCLICK: AUS",114,163,116,34,function()
+        clickBtn=ctx.button(farm,"SERVERCLICK: AUS",114,163,116,34,function()
             setClick(not clickEnabled)
             clickCount=0
-            if clickEnabled then message("AutoClick an. Hub minimieren.")
-            else message("AutoClick aus.") end
+            if clickEnabled then message("Suche eindeutiges Click-Event ...")
+            else message("ServerClick aus.") end
         end,pageConnections,C.card)
         clickBtn.TextSize=11
         ctx.button(farm,"STOP",235,163,75,34,function() stopFarm() end,pageConnections,C.card)
@@ -746,50 +748,36 @@ local titan={
                 end
             end
         end)
-        local function clearClickPoint()
-            local cam=WS.CurrentCamera
-            if not cam then return nil end
-            local v=cam.ViewportSize
-            if v.X<120 or v.Y<120 then return nil end
-            for _,p in ipairs({Vector2.new(v.X*.5,v.Y*.5),Vector2.new(v.X*.42,v.Y*.53),Vector2.new(v.X*.58,v.Y*.53)}) do
-                local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
-                if ok then
-                    local blocked=false
-                    for _,o in ipairs(objects) do
-                        if o:IsDescendantOf(shell) or o:IsA("GuiButton") or o:IsA("TextBox") or o.Active then blocked=true; break end
+        local RS=game:GetService("ReplicatedStorage")
+        local clickNames={
+            click=true,clickevent=true,clickremote=true,clickrequest=true,
+            tap=true,tapevent=true,tapremote=true,
+            powerclick=true,clickpower=true,trainclick=true,trainingclick=true,
+            strengthclick=true,clickstrength=true,tapstrength=true,
+            addpowerclick=true,clicktraining=true,taptraining=true
+        }
+        local function discoverClick()
+            local candidates={}
+            for _,o in ipairs(RS:GetDescendants()) do
+                if o:IsA("RemoteEvent") then
+                    local name=normalize(o.Name)
+                    local full=o:GetFullName()
+                    local lower=string.lower(full)
+                    local excluded=blocked(full)
+                    for _,word in ipairs({"reward","rebirth","hatch","pet","upgrade","quest","equip","trade","gift","teleport","spin","attack","damage","weapon","pvp","admin"}) do
+                        if lower:find(word,1,true) then excluded=true; break end
                     end
-                    if not blocked then return p end
+                    if clickNames[name] and not excluded then candidates[#candidates+1]=o end
+                    if name:find("click",1,true) or name:find("tap",1,true) or name:find("train",1,true) then
+                        print("[Inxv] Click candidate (read only): "..full)
+                    end
                 end
             end
-            return nil
+            if #candidates~=1 then return nil,#candidates end
+            return candidates[1],1
         end
-        local function sendClick(p)
-            if not clickBackend then
-                local ok,obj=pcall(function() return UIS:CreateVirtualInput() end)
-                if ok and obj then clickInput=obj; clickBackend="virtual"
-                else
-                    local ok2,obj2=pcall(function() return game:GetService("VirtualInputManager") end)
-                    if not ok2 or not obj2 then return false end
-                    clickInput=obj2; clickBackend="manager"
-                end
-            end
-            if clickBackend=="virtual" then
-                local ok=pcall(function()
-                    clickInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,true,0)
-                    clickInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,false,0)
-                end)
-                if not ok then
-                    pcall(function() clickInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,false,0) end)
-                    local got,obj=pcall(function() return game:GetService("VirtualInputManager") end)
-                    if got and obj then clickInput=obj; clickBackend="manager" else return false end
-                else return true end
-            end
-            local ok=pcall(function()
-                clickInput:SendMouseButtonEvent(math.floor(p.X),math.floor(p.Y),0,true,game,0)
-                clickInput:SendMouseButtonEvent(math.floor(p.X),math.floor(p.Y),0,false,game,0)
-            end)
-            if not ok then pcall(function() clickInput:SendMouseButtonEvent(math.floor(p.X),math.floor(p.Y),0,false,game,0) end) end
-            return ok
+        local function stopClick(reason)
+            setClick(false); message(reason); print("[Inxv] "..reason)
         end
         local clickWorker=task.spawn(function()
             local last=os.clock()
@@ -797,20 +785,53 @@ local titan={
             while alive and not dead do
                 task.wait(clickEnabled and 1/60 or 0.15)
                 if not alive or dead then break end
-                if clickEnabled and minimized and not modal() and not UIS:GetFocusedTextBox() and character() then
-                    local p=clearClickPoint()
-                    if p then
-                        if sendClick(p) then
-                            clickCount=clickCount+1; sent=sent+1
+                if clickEnabled and not modal() and character() then
+                    if not clickRemote then
+                        local epoch=clickEpoch
+                        if farmMode then
+                            stopClick("ServerClick: erst ohne Auto Power testen.")
                         else
-                            setClick(false); message("AutoClick: Eingabe nicht unterstützt.")
+                            local ok,event,count=pcall(discoverClick)
+                            if not ok or not event then
+                                stopClick("Click-Event nicht eindeutig ("..tostring(ok and count or "Fehler").."). Log prüfen.")
+                            else
+                                local before=localValues().power
+                                task.wait(0.6)
+                                if alive and clickEnabled and epoch==clickEpoch then
+                                    local baseline=localValues().power
+                                    if before==nil or baseline~=before then
+                                        stopClick("Power nicht stabil lesbar. Test am Spawn.")
+                                    elseif event.Parent and event:IsDescendantOf(RS) then
+                                        local fired=pcall(function() event:FireServer() end)
+                                        if fired then
+                                            local deadline=os.clock()+1.5
+                                            local verified=false
+                                            repeat
+                                                task.wait(0.1)
+                                                local current=localValues().power
+                                                verified=current~=nil and current>baseline
+                                            until verified or os.clock()>=deadline or not alive or not clickEnabled or epoch~=clickEpoch
+                                            if alive and clickEnabled and epoch==clickEpoch then
+                                                if verified then
+                                                    clickRemote=event; clickCount=1
+                                                    message("ServerClick: Power-Anstieg erkannt.")
+                                                    print("[Inxv] Test event: "..event:GetFullName())
+                                                else stopClick("Click-Test ohne Power-Anstieg. Log prüfen.") end
+                                            end
+                                        else stopClick("Click-Event nicht aufrufbar.") end
+                                    else stopClick("Click-Event nicht mehr verfügbar.") end
+                                end
+                            end
                         end
-                    elseif not farmMode then message("AutoClick pausiert: UI im Weg.") end
+                    elseif clickRemote:IsDescendantOf(RS) then
+                        local fired=pcall(function() clickRemote:FireServer() end)
+                        if fired then clickCount=clickCount+1; sent=sent+1
+                        else stopClick("ServerClick: Aufruf fehlgeschlagen.") end
+                    else stopClick("ServerClick: Event entfernt.") end
                 end
                 if os.clock()-last>=1 then
-                    if clickEnabled and not farmMode then
-                        if not minimized then message("AutoClick: Hub minimieren.")
-                        elseif sent>0 then message(string.format("AutoClick: %.0f/s | %d gesendet",sent/(os.clock()-last),clickCount)) end
+                    if clickEnabled and clickRemote and not farmMode then
+                        message(string.format("ServerClick: %.0f/s | %d gesendet",sent/(os.clock()-last),clickCount))
                     end
                     last=os.clock(); sent=0
                 end
@@ -867,7 +888,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 2 . 9"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 0"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
