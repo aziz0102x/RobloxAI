@@ -1,4 +1,4 @@
--- Inxv Hub v4.1 | Mobile-first module launcher
+-- Inxv Hub v4.2 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 4 . 1",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 4 . 2",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -506,7 +506,7 @@ local titan={
             if m then return m:GetPivot().Position,m end
             return nil
         end
-        local function discoverTraining()
+        local function discoverTraining(scanRadius)
             local c,h,r=character()
             if not c then return {},0,0 end
             local candidates={}; local checked=0
@@ -524,7 +524,7 @@ local titan={
                     local mult=multiplier(trainingText(o)) or multiplier(o.Text)
                     if mult then
                         local pos,anchor=worldAnchor(o)
-                        if pos and anchor and (pos-r.Position).Magnitude<=500 then
+                        if pos and anchor and (pos-r.Position).Magnitude<=(scanRadius or 500) then
                             local free,paid=zoneState(o)
                             local af,ap=zoneState(anchor)
                             paid=paid or ap; free=(free or af) and not paid
@@ -570,7 +570,7 @@ local titan={
                                     duplicate=true; break
                                 end
                             end
-                            if not duplicate and #candidates<80 then candidates[#candidates+1]={anchor=pos,pos=target,mult=mult,free=free,paid=paid,required=required} end
+                            if not duplicate and #candidates<80 then candidates[#candidates+1]={anchor=pos,pos=target,mult=mult,free=free,paid=paid,required=required,object=anchor} end
                         end
                     end
                 end
@@ -800,6 +800,7 @@ local titan={
                 return
             end
             bagTesting=true
+            bagResult=nil
             bagBtn.Text="Prüfe ..."
             local token=farmToken
             local function active()
@@ -820,25 +821,54 @@ local titan={
                     local folder=rs:FindFirstChild("Remotes")
                     local event=folder and folder:FindFirstChild("BagClick")
                     if not event or not event:IsA("RemoteEvent") then result("BagClick nicht gefunden."); return end
-                    local before=localValues().power
-                    if before==nil then result("Power nicht lesbar."); return end
-                    task.wait(1.5)
+                    local candidates=discoverTraining(math.huge)
                     if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
-                    if localValues().power~=before then result("Power steigt bereits. Test am Spawn wiederholen."); return end
-                    print("[Inxv] Remote-Bag-Test: einmaliger BagClick ohne Argumente")
-                    local fired=pcall(function() event:FireServer() end)
-                    if not fired then result("BagClick-Aufruf fehlgeschlagen."); return end
-                    local deadline=os.clock()+3
-                    repeat
-                        task.wait(0.2)
-                        if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
-                        local now=localValues().power
-                        if now and now>before then
-                            result("BagClick: +"..format(now-before).." Power")
-                            return
+                    local selected
+                    for _,q in ipairs(candidates) do
+                        if q.free and not q.paid and (q.mult==40 or q.mult==75 or q.mult==100 or q.mult==150) and q.object and q.object:IsDescendantOf(WS) then
+                            selected=q; break
                         end
-                    until os.clock()>=deadline
-                    result("BagClick: kein Power-Zuwachs bestätigt.")
+                    end
+                    if not selected then result("Kein freigeschalteter Sack geladen. Streaming prüfen."); return end
+                    local object=selected.object
+                    local args={}
+                    local model=object:IsA("Model") and object or object:FindFirstAncestorWhichIsA("Model")
+                    if model and model~=object and model:IsDescendantOf(WS) and not blocked(model.Name) then
+                        local n=normalize(model.Name)
+                        if n:find("bag",1,true) or n:find("sack",1,true) or n:find("beutel",1,true) or n:find("tasche",1,true) then
+                            local count=0
+                            for _,q in ipairs(candidates) do
+                                if q.object and (q.object==model or q.object:IsDescendantOf(model)) then count=count+1 end
+                            end
+                            if count==1 then args[#args+1]=model end
+                        end
+                    end
+                    args[#args+1]=object
+                    print("[Inxv] Remote-Bag-Test: x"..selected.mult.." | "..object:GetFullName())
+                    for _,arg in ipairs(args) do
+                        if not active() or character()~=c or not arg:IsDescendantOf(WS) then result("Remote-Test abgebrochen."); return end
+                        local before=localValues().power
+                        if before==nil then result("Power nicht lesbar."); return end
+                        task.wait(1.5)
+                        if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
+                        if localValues().power~=before then result("Power steigt bereits. Test am Spawn wiederholen."); return end
+                        print("[Inxv] BagClick-Argument: "..arg.ClassName.." | "..arg:GetFullName())
+                        local fired=pcall(function() event:FireServer(arg) end)
+                        if not fired then print("[Inxv] BagClick-Aufruf fehlgeschlagen.")
+                        else
+                            local deadline=os.clock()+3
+                            repeat
+                                task.wait(0.2)
+                                if not active() or character()~=c then result("Remote-Test abgebrochen."); return end
+                                local now=localValues().power
+                                if now and now>before then
+                                    result("BagClick x"..selected.mult..": +"..format(now-before).." Power")
+                                    return
+                                end
+                            until os.clock()>=deadline
+                        end
+                    end
+                    result("BagClick mit Objekt: kein Power-Zuwachs bestätigt.")
                 end)
                 if not ok then result("Remote-Test Fehler: "..tostring(err):sub(1,70)) end
             end)
@@ -868,7 +898,7 @@ local titan={
                 else rows[k].Text="Nicht erkannt"; rows[k].TextColor3=C.muted end
                 if fields[k] then fields[k].Text=format(value) end
             end
-            state.Text=tostring(total).."/10 erkannt | Nur Beobachtung"..(shop and " | Shop ignoriert" or "")
+            state.Text=bagResult or (tostring(total).."/10 erkannt | Nur Beobachtung"..(shop and " | Shop ignoriert" or ""))
         end
         local ok=pcall(refresh)
         if not ok then state.Text="Spielwerte derzeit nicht lesbar." end
@@ -1279,7 +1309,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 1"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 4 . 2"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
