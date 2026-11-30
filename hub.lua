@@ -1,4 +1,4 @@
--- Inxv Hub v5.2 | Mobile-first module launcher
+-- Inxv Hub v5.3 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 2   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 5 . 3   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -948,7 +948,7 @@ local titan={
             return list
         end
         local function menuInfo()
-            local free,exit,ready
+            local free,exit,ready,menuScope
             for _,marker in ipairs(pg:GetDescendants()) do
                 if not marker:IsDescendantOf(gui) and visible(marker) and skipText(uiText(marker)) then
                     local scope=marker.Parent
@@ -976,14 +976,32 @@ local titan={
                         local btn,close=uniqueButton(buttons),uniqueButton(exits)
                         if progress and btn and close and btn~=close then
                             if free and free~=btn then return nil,nil,false end
-                            free,exit,ready=btn,close,full
+                            free,exit,ready,menuScope=btn,close,full,scope
                             break
                         end
                         scope=scope.Parent
                     end
                 end
             end
-            return free,exit,ready
+            return free,exit,ready,menuScope
+        end
+        -- The free rebirth control can become inactive after success.
+        -- Locate the exact exit control independently, only inside the known rebirth menu.
+        local function findRebirthExit(scope)
+            if not scope or not scope.Parent or scope:IsDescendantOf(gui) or not visible(scope) then return nil,false end
+            local hasSkip=false
+            local exits={}
+            for _,o in ipairs(descendantsWithSelf(scope)) do
+                if visible(o) and not o:IsDescendantOf(gui) then
+                    local t=uiText(o)
+                    if skipText(t) then hasSkip=true end
+                    if closeText(t) then
+                        local btn=associatedButton(o,scope)
+                        if btn and not btn:IsDescendantOf(gui) then exits[btn]=true end
+                    end
+                end
+            end
+            return hasSkip and uniqueButton(exits) or nil,hasSkip
         end
         local function readyIcon()
             local candidates={}
@@ -1066,6 +1084,29 @@ local titan={
         local function rbStatus(t)
             if rebirthBtn and rebirthBtn.Parent then rebirthBtn.Text=t end
         end
+        local function closeRebirthMenu(scope,active)
+            -- Hide only the hub window temporarily. Never call unloadHub here.
+            local wasVisible=shell.Visible
+            shell.Visible=false
+            local ok,closed=pcall(function()
+                task.wait(0.1)
+                for attempt=1,5 do
+                    if not active() or modal() or UIS:GetFocusedTextBox() then return false end
+                    local exit,menuVisible=findRebirthExit(scope)
+                    if not menuVisible then return true end
+                    if exit and exit:IsDescendantOf(scope) and not exit:IsDescendantOf(gui) then
+                        tapFreeButton(exit)
+                    end
+                    task.wait(0.55)
+                    local _,stillVisible=findRebirthExit(scope)
+                    if not stillVisible then return true end
+                end
+                return false
+            end)
+            if shell.Parent and not dead then shell.Visible=wasVisible end
+            if not ok then warn("[Inxv] Rebirth close: "..tostring(closed)) end
+            return ok and closed==true
+        end
         local rebirthWorker=task.spawn(function()
             local nextTry=0
             local epochSeen=-1
@@ -1101,8 +1142,9 @@ local titan={
                         rebirthBusy=true
                         if not minimized then toggleMin(); task.wait(0.35) end
                         if not active() or modal() then return end
-                        free,close,ready=menuInfo()
-                        if not free or not ready then return end
+                        local menuScope
+                        free,close,ready,menuScope=menuInfo()
+                        if not free or not ready or not menuScope then return end
                         local before=localValues().rebirth
                         if not tapFreeButton(free) then rbStatus("REBIRTH: UI"); return end
                         rbStatus("REBIRTH: PRÜFT")
@@ -1113,14 +1155,27 @@ local titan={
                             if not active() then return end
                             local current=localValues().rebirth
                             local f,_,r=menuInfo()
-                            success=(before~=nil and current~=nil and current>before) or (f~=nil and not r)
+                            if before~=nil and current~=nil then
+                                success=current>before
+                            else
+                                success=f~=nil and not r
+                            end
                         until success or os.clock()>=deadline
                         if success then
                             rebirthCount=rebirthCount+1
                             rbStatus("REBIRTH: "..rebirthCount)
                             print("[Inxv] Free rebirth: progress changed.")
-                            local _,exit=menuInfo()
-                            if exit and active() and not modal() then tapFreeButton(exit) end
+                            if active() and not modal() then
+                                local closed=closeRebirthMenu(menuScope,active)
+                                if closed then
+                                    print("[Inxv] Rebirth menu closed.")
+                                elseif active() then
+                                    setRebirth(false)
+                                    rbStatus("REBIRTH: MENÜ")
+                                    message("Rebirth bestätigt. Bitte Menü manuell schließen; Auto Rebirth aus.")
+                                    warn("[Inxv] Rebirth confirmed but exit not verified.")
+                                end
+                            end
                         else
                             rbStatus("REBIRTH: PRÜFEN")
                             print("[Inxv] Free rebirth click not confirmed.")
@@ -1161,13 +1216,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 2   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 5 . 3   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 2   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 3   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
