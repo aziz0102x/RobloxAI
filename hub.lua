@@ -1,4 +1,4 @@
--- Inxv Hub v3.1 | Mobile-first module launcher
+-- Inxv Hub v3.2 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 1",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 2",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -323,6 +323,11 @@ local titan={
         local clickCount=0
         local clickRemote
         local clickEpoch=0
+        local rebirthBtn
+        local rebirthEnabled=false
+        local rebirthEpoch=0
+        local rebirthRemote
+        local rebirthCount=0
         local speedRecord=nil
         local function restoreSpeed()
             local rec=speedRecord; speedRecord=nil
@@ -376,9 +381,20 @@ local titan={
                 clickBtn.TextColor3=v and C.green or C.white
             end
         end
+        local function setRebirth(v)
+            rebirthEnabled=v
+            rebirthEpoch=rebirthEpoch+1
+            rebirthRemote=nil
+            rebirthCount=0
+            if rebirthBtn and rebirthBtn.Parent then
+                rebirthBtn.Text=v and "REBIRTH: AN" or "REBIRTH: AUS"
+                rebirthBtn.TextColor3=v and C.green or C.white
+            end
+        end
         local function stopFarm(t,keepSpeed)
             if not keepSpeed then
                 setClick(false)
+                setRebirth(false)
                 speedEnabled=false; restoreSpeed()
                 if speedBtn and speedBtn.Parent then speedBtn.Text="SPEED x3: AUS"; speedBtn.TextColor3=C.white end
             end
@@ -676,8 +692,13 @@ local titan={
             farmOpen=v; farm.Visible=v
             for _,o in ipairs(monitorChildren) do if o:IsA("GuiObject") then o.Visible=not v end end
         end
-        ctx.button(farm,"Zum Monitor",8,207,208,34,function() setFarm(false) end,pageConnections,C.card)
-        ctx.button(farm,"Zur Bibliothek",228,207,208,34,function() renderHub() end,pageConnections,C.card)
+        rebirthBtn=ctx.button(farm,"REBIRTH: AUS",8,207,143,34,function()
+            setRebirth(not rebirthEnabled)
+            message(rebirthEnabled and "Auto Rebirth: suche Event ..." or "Auto Rebirth aus.")
+        end,pageConnections,C.card)
+        rebirthBtn.TextSize=12
+        ctx.button(farm,"Zum Monitor",156,207,135,34,function() setFarm(false) end,pageConnections,C.card)
+        ctx.button(farm,"Zur Bibliothek",296,207,140,34,function() renderHub() end,pageConnections,C.card)
         local farmBtn=ctx.button(body,"Farm / Lernmodus",8,210,208,33,function() setFarm(true) end,pageConnections,C.green,C.bg)
         local backBtn=ctx.button(body,"Zur Bibliothek",228,210,208,33,function() renderHub() end,pageConnections,C.card)
         monitorChildren[#monitorChildren+1]=farmBtn; monitorChildren[#monitorChildren+1]=backBtn
@@ -840,9 +861,94 @@ local titan={
                 end
             end
         end)
+        local rebirthNames={
+            rebirth=true,rebirthevent=true,rebirthremote=true,rebirthrequest=true,
+            requestrebirth=true,dorebirth=true,performrebirth=true,rebirthplayer=true,
+            tryrebirth=true,rebirthclick=true
+        }
+        local function discoverRebirth()
+            local candidates={}
+            for _,o in ipairs(RS:GetDescendants()) do
+                if o:IsA("RemoteEvent") then
+                    local n=normalize(o.Name)
+                    local full=o:GetFullName()
+                    local lower=string.lower(full)
+                    local excluded=blocked(full)
+                    for _,w in ipairs({"reward","claim","gift","pet","hatch","premium","instant","skip","paid","product","admin","upgrade","multi","bulk","pvp","trade"}) do
+                        if lower:find(w,1,true) then excluded=true; break end
+                    end
+                    if n:find("rebirth",1,true) then print("[Inxv] Rebirth candidate: "..full) end
+                    if rebirthNames[n] and not excluded then candidates[#candidates+1]=o end
+                end
+            end
+            if #candidates~=1 then return nil,#candidates end
+            return candidates[1],1
+        end
+        local function rebirthMessage(t)
+            print("[Inxv] "..t)
+            if not clickEnabled and not farmMode then message(t) end
+        end
+        local function stopRebirth(t)
+            setRebirth(false)
+            message(t); print("[Inxv] "..t)
+        end
+        local rebirthWorker=task.spawn(function()
+            local seenEpoch=-1
+            local nextTry=0
+            local delay=3
+            while alive and not dead do
+                task.wait(0.25)
+                if not alive or dead then break end
+                if seenEpoch~=rebirthEpoch then
+                    seenEpoch=rebirthEpoch; nextTry=0; delay=3
+                end
+                if rebirthEnabled and os.clock()>=nextTry and not modal() and character() and (not clickEnabled or clickRemote) then
+                    local epoch=rebirthEpoch
+                    if not rebirthRemote then
+                        local ok,event,count=pcall(discoverRebirth)
+                        if ok and event then rebirthRemote=event
+                        else stopRebirth("Rebirth-Event nicht eindeutig ("..tostring(ok and count or "Fehler").."). Log prüfen.") end
+                    end
+                    if rebirthEnabled and rebirthRemote then
+                        local before=localValues().rebirth
+                        if before==nil then
+                            if rebirthBtn and rebirthBtn.Parent then rebirthBtn.Text="REBIRTH: WARTET" end
+                            nextTry=os.clock()+5
+                            rebirthMessage("Auto Rebirth: Rebirth-Wert nicht lesbar.")
+                        elseif not rebirthRemote:IsDescendantOf(RS) then
+                            stopRebirth("Rebirth-Event nicht verfügbar.")
+                        else
+                            local fired=pcall(function() rebirthRemote:FireServer() end)
+                            if not fired then stopRebirth("Rebirth-Event nicht aufrufbar.")
+                            else
+                                local deadline=os.clock()+2.5
+                                local success=false
+                                repeat
+                                    task.wait(0.2)
+                                    local now=localValues().rebirth
+                                    success=now~=nil and now>before
+                                until success or os.clock()>=deadline or not alive or dead or not rebirthEnabled or epoch~=rebirthEpoch
+                                if alive and not dead and rebirthEnabled and epoch==rebirthEpoch then
+                                    if success then
+                                        rebirthCount=rebirthCount+1
+                                        delay=3
+                                        rebirthMessage("Auto Rebirth: bestätigt #"..rebirthCount)
+                                        if rebirthBtn and rebirthBtn.Parent then rebirthBtn.Text="REBIRTH: "..rebirthCount end
+                                    else
+                                        delay=math.min(15,delay+2)
+                                        if rebirthBtn and rebirthBtn.Parent then rebirthBtn.Text="REBIRTH: WARTET" end
+                                    end
+                                    nextTry=os.clock()+delay
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
         return function()
             alive=false; stopFarm()
-            pcall(task.cancel,worker); pcall(task.cancel,speedWorker); pcall(task.cancel,clickWorker)
+            pcall(task.cancel,worker); pcall(task.cancel,speedWorker); pcall(task.cancel,clickWorker); pcall(task.cancel,rebirthWorker)
         end
     end
 }
@@ -891,7 +997,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 1"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 2"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
