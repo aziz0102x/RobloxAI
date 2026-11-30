@@ -1,4 +1,4 @@
--- Inxv Hub v3.3 | Mobile-first module launcher
+-- Inxv Hub v3.4 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,210,24,21,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"P L A Y   /   0 3 . 3",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"P L A Y   /   0 3 . 4",69,37,230,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV SYSTEMS    /    LOCAL SESSION    /    NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -706,8 +706,28 @@ local titan={
         ctx.button(farm,"Zum Monitor",156,207,135,34,function() setFarm(false) end,pageConnections,C.card)
         ctx.button(farm,"Zur Bibliothek",296,207,140,34,function() renderHub() end,pageConnections,C.card)
         local farmBtn=ctx.button(body,"Farm / Lernmodus",8,210,208,33,function() setFarm(true) end,pageConnections,C.green,C.bg)
-        local backBtn=ctx.button(body,"Zur Bibliothek",228,210,208,33,function() renderHub() end,pageConnections,C.card)
-        monitorChildren[#monitorChildren+1]=farmBtn; monitorChildren[#monitorChildren+1]=backBtn
+        local scanBtn=ctx.button(body,"Power-Scan",224,210,104,33,function()
+            local rs=game:GetService("ReplicatedStorage")
+            local matches={}
+            for _,o in ipairs(rs:GetDescendants()) do
+                if o:IsA("RemoteEvent") or o:IsA("RemoteFunction") then
+                    local n=normalize(o.Name)
+                    local full=o:GetFullName()
+                    if not blocked(full) and (n:find("power",1,true) or n:find("strength",1,true) or n:find("train",1,true) or n:find("click",1,true) or n:find("tap",1,true)) then
+                        matches[#matches+1]=o.ClassName.." | "..full
+                    end
+                end
+            end
+            table.sort(matches)
+            print("[Inxv] Power-Scan (read only): "..#matches.." Treffer")
+            for i=1,math.min(#matches,50) do print("[Inxv] "..matches[i]) end
+            if #matches>50 then print("[Inxv] Ausgabe auf 50 Treffer begrenzt.") end
+            state.Text="Power-Scan: "..#matches.." Treffer | Konsole öffnen"
+        end,pageConnections,C.card)
+        scanBtn.TextSize=11
+        local backBtn=ctx.button(body,"Bibliothek",334,210,102,33,function() renderHub() end,pageConnections,C.card)
+        backBtn.TextSize=11
+        monitorChildren[#monitorChildren+1]=farmBtn; monitorChildren[#monitorChildren+1]=scanBtn; monitorChildren[#monitorChildren+1]=backBtn
         local function refresh()
             local stats=localValues()
             local ui,shop=uiEvidence()
@@ -974,7 +994,7 @@ openModule=function(m)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 3"
+        title.Text="Inxv Hub"; subtitle.Text="P L A Y   /   0 3 . 4"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
