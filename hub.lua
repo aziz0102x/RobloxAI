@@ -1,4 +1,4 @@
--- Inxv Hub v5.5 | Mobile-first module launcher
+-- Inxv Hub v5.6 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 5 . 5   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 5 . 6   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -1239,32 +1239,32 @@ local titan={
             return targets
         end
         local function auraTap(p)
-            if not p then return false end
+            if not p then return false,"Keine Zielposition" end
             local ok,hits=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
-            if not ok then return false end
+            if not ok then return false,"GUI-Abfrage fehlgeschlagen" end
             for _,o in ipairs(hits) do
-                if visible(o) and (o:IsDescendantOf(gui) or o:IsA("GuiButton") or o:IsA("TextBox") or o.Active) then return false end
+                if visible(o) and (o:IsDescendantOf(gui) or o:IsA("GuiButton") or o:IsA("TextBox") or o.Active) then return false,"Spieloberfläche verdeckt Ziel" end
             end
             local got,area=pcall(function() return GS:GetInsetArea(Enum.ScreenInsets.None) end)
-            if not got or typeof(area)~="Rect" or area.Width<=0 or area.Height<=0 then return false end
+            if not got or typeof(area)~="Rect" or area.Width<=0 or area.Height<=0 then return false,"Bildschirmkoordinaten nicht verfügbar" end
             local pos=p-area.Min
             -- Avoid system bars and screen edges.
-            if pos.X<area.Width*0.12 or pos.X>area.Width*0.88 or pos.Y<area.Height*0.18 or pos.Y>area.Height*0.85 then return false end
+            if pos.X<area.Width*0.12 or pos.X>area.Width*0.88 or pos.Y<area.Height*0.18 or pos.Y>area.Height*0.85 then return false,"Ziel außerhalb sicherer Klickfläche" end
             local coreOK,coreHits=pcall(function() return game:GetService("CoreGui"):GetGuiObjectsAtPosition(p.X,p.Y) end)
             if coreOK then
                 for _,o in ipairs(coreHits) do
-                    if o:IsA("GuiButton") and o.Visible then return false end
+                    if o:IsA("GuiButton") and o.Visible then return false,"Roblox-Schaltfläche verdeckt Ziel" end
                 end
-            else return false end
+            else return false,"CoreGui-Prüfung nicht verfügbar" end
             local vimOK,vim=pcall(function() return game:GetService("VirtualInputManager") end)
-            if not vimOK or not vim then return false end
+            if not vimOK or not vim then return false,"Virtuelle Eingabe nicht verfügbar" end
             local x,y=math.floor(pos.X+0.5),math.floor(pos.Y+0.5)
             local sent=pcall(function()
                 vim:SendMouseButtonEvent(x,y,0,true,game,0)
                 vim:SendMouseButtonEvent(x,y,0,false,game,0)
             end)
             if not sent then pcall(function() vim:SendMouseButtonEvent(x,y,0,false,game,0) end) end
-            return sent
+            return sent,sent and "Klick gesendet" or "Klick fehlgeschlagen"
         end
         local auraWorker=task.spawn(function()
             local nextNotice=0
@@ -1277,7 +1277,13 @@ local titan={
                         local c,h,r=character()
                         if not c or c:FindFirstChildOfClass("ForceField") or player:GetAttribute("TrainingBag") then return end
                         local targets=auraTargets(c,r)
-                        if #targets==0 then return end
+                        if #targets==0 then
+                            if os.clock()>=nextNotice then
+                                print("[Inxv] KillAura: keine sichtbaren Ziele innerhalb 250 Studs.")
+                                nextNotice=os.clock()+3
+                            end
+                            return
+                        end
                         table.sort(targets,function(a,b)
                             local aa=lastAttempt[a.player.UserId] or -math.huge
                             local bb=lastAttempt[b.player.UserId] or -math.huge
@@ -1290,21 +1296,24 @@ local titan={
                         local entry=targets[1]
                         local target=entry.player
                         local attacked=false
+                        local reason="Hub minimieren oder Kampfwerkzeug ausrüsten"
                         lastAttempt[target.UserId]=os.clock()
                         local tool=c:FindFirstChildOfClass("Tool")
                         if minimized then
-                            attacked=auraTap(entry.point)
-                        elseif tool and tool.Enabled and not blocked(tool.Name) then
+                            attacked,reason=auraTap(entry.point)
+                        end
+                        if not attacked and tool and tool.Enabled and not blocked(tool.Name) then
                             local n=normalize(tool.Name)
                             if n:find("sword",1,true) or n:find("punch",1,true) or n:find("combat",1,true) or n:find("weapon",1,true) then
                                 attacked=pcall(function() tool:Activate() end)
+                                reason=attacked and "Werkzeug aktiviert" or "Werkzeugaktivierung fehlgeschlagen"
                             end
                         end
                         if os.clock()>=nextNotice then
                             for uid in pairs(lastAttempt) do
                                 if not Players:GetPlayerByUserId(uid) then lastAttempt[uid]=nil end
                             end
-                            print("[Inxv] KillAura: "..#targets.." sichtbare Ziele | "..(attacked and "normaler Angriffsinput" or "kein sicherer Angriffsinput").." | "..target.Name)
+                            print("[Inxv] KillAura: "..#targets.." sichtbare Ziele | "..tostring(reason).." | Distanz "..string.format("%.1f",entry.distance).." | "..target.Name)
                             nextNotice=os.clock()+3
                         end
                     end)
@@ -1342,13 +1351,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 5 . 5   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 5 . 6   /   TITAN"
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 5 . 5   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 5 . 6   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
