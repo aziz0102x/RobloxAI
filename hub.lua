@@ -1,4 +1,4 @@
--- Inxv Hub v6.3 | Mobile-first module launcher
+-- Inxv Hub v6.4 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 6 . 3   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 6 . 4   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -1456,6 +1456,87 @@ local titan={
     end
 }
 table.insert(modules,titan)
+local water={
+    id="drain-water",title="+1 Drain Water for Treasure",description="Wasser / Schätze / Upgrades",icon="W",
+    places={[129172691103247]=true},universe=10772048283,
+    build=function(ctx)
+        local body=ctx.body
+        local alive=true
+        local waterColor=Color3.fromRGB(100,210,255)
+        local aliases={
+            water={water=true,waterpower=true,drainpower=true,wasser=true},
+            money={money=true,cash=true,coins=true,geld=true},
+            treasures={treasures=true,treasurecount=true,["schätze"]=true},
+            capacity={capacity=true,backpackcapacity=true,maxcapacity=true,["rucksackkapazität"]=true}
+        }
+        local function normalizeStat(k)
+            return string.lower(tostring(k)):gsub("[%s_%-%p]","")
+        end
+        local function fmt(v)
+            if type(v)~="number" or v~=v or math.abs(v)==math.huge then return "—" end
+            for _,p in ipairs({{1e15,"Qa"},{1e12,"T"},{1e9,"B"},{1e6,"M"},{1e3,"K"}}) do
+                if math.abs(v)>=p[1] then return string.format("%.2f%s",v/p[1],p[2]) end
+            end
+            return tostring(v)
+        end
+        local tiles={}
+        for i,k in ipairs({"water","money","treasures","capacity"}) do
+            local x=8+((i-1)%2)*220
+            local y=4+math.floor((i-1)/2)*56
+            local tile=make("Frame",body,{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(208,50),BackgroundColor3=C.panel,BorderSizePixel=0})
+            corner(tile,11); stroke(tile)
+            local names={water="WASSER",money="GELD",treasures="SCHÄTZE",capacity="KAPAZITÄT"}
+            label(tile,names[k],10,2,188,17,10,C.muted,Enum.Font.GothamBold)
+            tiles[k]=label(tile,"—",10,19,188,28,21,k=="water" and waterColor or C.white,Enum.Font.GothamBold)
+        end
+        local rate=label(body,"WASSER/S  —",9,119,426,21,12,waterColor,Enum.Font.GothamBold)
+        local panel=make("Frame",body,{Position=UDim2.fromOffset(8,145),Size=UDim2.fromOffset(428,59),BackgroundColor3=C.panel,BorderSizePixel=0})
+        corner(panel,11); stroke(panel)
+        label(panel,"SPIELABLAUF",10,3,408,16,10,C.muted,Enum.Font.GothamBold)
+        label(panel,"Wasser sammeln  >  See leeren  >  Schätze bergen",10,20,408,19,12,C.white,Enum.Font.GothamBold)
+        local status=label(panel,"Live-Monitor | Nicht lesbare Werte: —",10,39,408,16,10,C.muted)
+        ctx.button(body,"Bibliothek",8,215,428,34,function() renderHub() end,pageConnections,C.card)
+        local previous,previousTime
+        local function refresh()
+            local values={}
+            local function put(name,value)
+                if type(value)~="number" or value~=value or math.abs(value)==math.huge then return end
+                local n=normalizeStat(name)
+                for key,set in pairs(aliases) do if values[key]==nil and set[n] then values[key]=value end end
+            end
+            local ls=player:FindFirstChild("leaderstats")
+            if ls then
+                for _,o in ipairs(ls:GetChildren()) do
+                    if o:IsA("IntValue") or o:IsA("NumberValue") then put(o.Name,o.Value) end
+                end
+            end
+            for k,v in pairs(player:GetAttributes()) do put(k,v) end
+            local count=0
+            for k,field in pairs(tiles) do
+                field.Text=fmt(values[k])
+                if values[k]~=nil then count=count+1 end
+            end
+            local now=os.clock()
+            if previous~=nil and values.water~=nil and previousTime and now>previousTime and values.water>=previous then
+                rate.Text="WASSER/S  "..fmt((values.water-previous)/(now-previousTime))
+            else rate.Text="WASSER/S  —" end
+            previous=values.water; previousTime=now
+            status.Text="Live-Monitor | "..count.."/4 Werte erkannt"
+        end
+        local ok=pcall(refresh)
+        if not ok then status.Text="Spielwerte derzeit nicht lesbar." end
+        local worker=task.spawn(function()
+            while alive and not dead do
+                task.wait(1)
+                if not alive or dead or not status.Parent then break end
+                if not pcall(refresh) then status.Text="Spielwerte derzeit nicht lesbar." end
+            end
+        end)
+        print("[Inxv] Drain Water module loaded | read-only live monitor")
+        return function() alive=false; pcall(task.cancel,worker) end
+    end
+}
+table.insert(modules,water)
 local function swap(which,build)
     transition=transition+1; local id=transition
     tw(body,0.16,{GroupTransparency=1})
@@ -1475,13 +1556,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 6 . 3   /   TITAN"
+        title.Text=m.title; subtitle.Text="V 6 . 4   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 6 . 3   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 6 . 4   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
@@ -1523,11 +1604,13 @@ renderHub=function()
             local letter=label(art,m.icon or string.upper(string.sub(m.title,1,1)),0,0,58,58,29,C.white,Enum.Font.GothamBlack)
             letter.TextXAlignment=Enum.TextXAlignment.Center
             label(r,available and "VERFÜGBAR" or "NICHT IN DIESEM SPIEL",79,6,232,16,9,available and C.green or C.muted,Enum.Font.GothamBold)
-            label(r,m.title,79,23,257,24,17,C.white,Enum.Font.GothamBold)
+            label(r,m.title,79,23,274,24,m.id=="drain-water" and 14 or 17,C.white,Enum.Font.GothamBold)
             label(r,m.description or "",79,48,242,18,11,C.muted)
             button(r,available and ">" or "–",361,17,52,42,function() if available then openModule(m) end end,pageConnections,available and C.green or C.card,available and C.bg or C.muted)
         end
-        for i,m in ipairs(modules) do row(m,i) end
+        local ordered=table.clone(modules)
+        table.sort(ordered,function(a,b) if supported(a)~=supported(b) then return supported(a) end return a.id<b.id end)
+        for i,m in ipairs(ordered) do row(m,i) end
         if #modules==0 then
             local empty=make("Frame",list,{Size=UDim2.new(1,-5,0,26),BackgroundTransparency=1,LayoutOrder=1000})
             label(empty,"Neue Spielmodule erscheinen hier.",10,0,410,22,11,C.muted)
