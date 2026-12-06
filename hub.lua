@@ -1,4 +1,4 @@
--- Inxv Hub v7.1 | Mobile-first module launcher
+-- Inxv Hub v7.2 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 1   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 2   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -1591,7 +1591,7 @@ local water={
         end
         local rate=label(statsPanel,"WASSER/S  —",9,119,426,21,12,waterColor,Enum.Font.GothamBold)
         local panel=section(body)
-        local pickTitle=label(panel,"PICKUP / SCHÄTZE",12,8,408,22,13,C.cyan,Enum.Font.GothamBold)
+        local pickTitle=label(panel,"AUTOMATIK / WATER",12,8,408,22,13,C.cyan,Enum.Font.GothamBold)
         local pickHint=label(panel,"Sammelt auftauchende Gegenstände.",12,34,408,22,12,C.white,Enum.Font.GothamMedium)
         local status=label(panel,"Live-Monitor | Nicht lesbare Werte: —",10,39,408,16,10,C.muted)
         local pickupEnabled=false
@@ -1606,6 +1606,25 @@ local water={
             pickupBtn.Text=pickupEnabled and "PICKUP AURA: AN" or "PICKUP AURA: AUS"
             pickupBtn.TextColor3=pickupEnabled and waterColor or C.white
             pickupStatus.Text=pickupEnabled and "Suche Sammelobjekte ..." or "Pickup Aura aus"
+        end,pageConnections,C.card)
+        local clickEnabled=false
+        local clickEpoch=0
+        local clickRemote=nil
+        local clickCount=0
+        local clickBtn
+        local clickStatus=label(panel,"ServerClick aus",12,0,180,22,10,C.muted)
+        local function setWaterClick(v,msg)
+            clickEnabled=v
+            clickEpoch=clickEpoch+1
+            clickRemote=nil
+            clickCount=0
+            clickBtn.Text=v and "SERVERCLICK: AN" or "SERVERCLICK: AUS"
+            clickBtn.TextColor3=v and C.green or C.white
+            clickStatus.Text=msg or (v and "Prüfe Click-Event ..." or "ServerClick aus")
+            print("[Inxv] Water ServerClick: "..clickStatus.Text)
+        end
+        clickBtn=ctx.button(panel,"SERVERCLICK: AUS",8,0,208,46,function()
+            setWaterClick(not clickEnabled)
         end,pageConnections,C.card)
         local libraryBtn=ctx.button(body,"Bibliothek",228,215,208,34,function() renderHub() end,pageConnections,C.card)
         layoutPage=function(wide,bw,bh)
@@ -1623,11 +1642,13 @@ local water={
             rect(rate,12,160,sw-24,25)
             local px=wide and sw+10 or 0
             local py=wide and 0 or 200
-            rect(panel,px,py,pw,wide and 170 or 160)
-            rect(pickTitle,12,8,pw-24,22); rect(pickHint,12,34,pw-24,34)
-            pickHint.TextWrapped=true
-            rect(pickupBtn,12,73,pw-24,50)
-            rect(pickupStatus,12,128,pw-24,30); pickupStatus.TextWrapped=true
+            rect(panel,px,py,pw,wide and 170 or 176)
+            rect(pickTitle,12,5,pw-24,20)
+            pickHint.Visible=false
+            rect(pickupBtn,12,28,pw-24,46)
+            rect(pickupStatus,12,75,pw-24,20); pickupStatus.TextWrapped=false
+            rect(clickBtn,12,99,pw-24,46)
+            rect(clickStatus,12,146,pw-24,21)
             rect(libraryBtn,px,bh-46,pw,46)
         end
         fit()
@@ -1676,6 +1697,108 @@ local water={
             end
             return n:find("",1,true)~=nil
         end
+        local RS=game:GetService("ReplicatedStorage")
+        local clickNames={
+            click=true,clickevent=true,clickremote=true,clickrequest=true,tap=true,tapevent=true,tapremote=true,
+            waterclick=true,clickwater=true,drainclick=true,clickdrain=true,suckclick=true,clicksuck=true,
+            suctionclick=true,clicksuction=true,waterclickevent=true,drainclickevent=true,
+            clickwaterpower=true,waterpowerclick=true
+        }
+        local function readWater()
+            local ls=player:FindFirstChild("leaderstats")
+            if ls then
+                for _,o in ipairs(ls:GetChildren()) do
+                    if (o:IsA("IntValue") or o:IsA("NumberValue")) and aliases.water[normalizeStat(o.Name)] then return o.Value end
+                end
+            end
+            for k,v in pairs(player:GetAttributes()) do
+                if type(v)=="number" and aliases.water[normalizeStat(k)] then return v end
+            end
+            return nil
+        end
+        local function discoverWaterClick()
+            local candidates={}
+            for _,o in ipairs(RS:GetDescendants()) do
+                if o:IsA("RemoteEvent") then
+                    local name=normalizeStat(o.Name)
+                    local full=o:GetFullName()
+                    local lower=string.lower(full)
+                    local excluded=forbiddenName(full)
+                    for _,word in ipairs({"reward","rebirth","hatch","pet","quest","equip","gift","teleport","spin","attack","damage","admin","treasure","pickup","collect","claim","loot","drop"}) do
+                        if lower:find(word,1,true) then excluded=true; break end
+                    end
+                    if clickNames[name] and not excluded then candidates[#candidates+1]=o end
+                    if name:find("click",1,true) or name:find("tap",1,true) or name:find("drain",1,true) or name:find("suck",1,true) then
+                        print("[Inxv] Water event candidate (read only): "..full)
+                    end
+                end
+            end
+            if #candidates==1 then return candidates[1],1 end
+            return nil,#candidates
+        end
+        local clickWorker=task.spawn(function()
+            local lastValue,lastGain,lastReport=nil,0,0
+            local function valid(epoch)
+                return alive and not dead and clickEnabled and clickEpoch==epoch
+            end
+            while alive and not dead do
+                task.wait(0.125)
+                if not alive or dead then break end
+                if clickEnabled and not GS.MenuIsOpen and not UIS:GetFocusedTextBox() and player.Character then
+                    local epoch=clickEpoch
+                    local ok,err=pcall(function()
+                        if not clickRemote then
+                            local event,count=discoverWaterClick()
+                            if not event then setWaterClick(false,"Event nicht eindeutig ("..count.."). Log prüfen."); return end
+                            local before=readWater()
+                            task.wait(0.6)
+                            if not valid(epoch) then return end
+                            local baseline=readWater()
+                            if before==nil or baseline~=before then
+                                setWaterClick(false,"Wasserwert fehlt/ändert sich. Ohne manuelles Klicken testen."); return
+                            end
+                            if not event:IsDescendantOf(RS) then setWaterClick(false,"Event nicht verfügbar."); return end
+                            event:FireServer()
+                            local deadline=os.clock()+2
+                            local current
+                            repeat
+                                task.wait(0.1)
+                                if not valid(epoch) then return end
+                                current=readWater()
+                            until (current~=nil and current>baseline) or os.clock()>=deadline
+                            if current and current>baseline then
+                                clickRemote=event
+                                clickCount=1
+                                lastValue=current; lastGain=os.clock(); lastReport=0
+                                clickStatus.Text="Wasser-Anstieg erkannt"
+                                print("[Inxv] Water ServerClick test: "..event:GetFullName())
+                            else
+                                setWaterClick(false,"Kein Wasser-Anstieg. Log prüfen.")
+                            end
+                            return
+                        end
+                        if not clickRemote:IsDescendantOf(RS) then setWaterClick(false,"Event entfernt."); return end
+                        local current=readWater()
+                        if current==nil then setWaterClick(false,"Wasserwert nicht lesbar."); return end
+                        if lastValue and current>lastValue then lastGain=os.clock() end
+                        lastValue=current
+                        if os.clock()-lastGain>5 then setWaterClick(false,"Kein Wasser-Anstieg mehr."); return end
+                        clickRemote:FireServer()
+                        clickCount=clickCount+1
+                        if os.clock()-lastReport>=1 then
+                            clickStatus.Text=string.format("%d Events gesendet | aktiv",clickCount)
+                            lastReport=os.clock()
+                        end
+                    end)
+                    if not ok and valid(epoch) then
+                        warn("[Inxv] Water ServerClick: "..tostring(err))
+                        setWaterClick(false,"Event-Aufruf fehlgeschlagen.")
+                    end
+                else
+                    lastGain=os.clock()
+                end
+            end
+        end)
         local function pickupName(n)
             n=normalizeStat(n)
             return pickupWords[n]==true
@@ -1840,9 +1963,11 @@ local water={
                 end
             end
         end)
-        print("[Inxv] Drain Water module loaded | Pickup Aura")
+        print("[Inxv] Drain Water module loaded | Pickup Aura + ServerClick")
         return function()
             alive=false; pickupEnabled=false; pickupEpoch=pickupEpoch+1
+            clickEnabled=false; clickEpoch=clickEpoch+1; clickRemote=nil
+            pcall(task.cancel,clickWorker)
             if heldPrompt then pcall(function() heldPrompt:InputHoldEnd() end); heldPrompt=nil end
             pcall(task.cancel,worker); pcall(task.cancel,pickupWorker)
         end
@@ -1868,13 +1993,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 1   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 2   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 1   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 2   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
