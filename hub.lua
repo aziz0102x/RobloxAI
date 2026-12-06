@@ -1,4 +1,4 @@
--- Inxv Hub v7.3 | Mobile-first module launcher
+-- Inxv Hub v7.4 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 3   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 4   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -1740,6 +1740,7 @@ local water={
             local lastValue,lastGain,lastReport=nil,0,0
             local reportCount=0
             local clickHz=60
+            local clicksPerTick=2
             local function valid(epoch)
                 return alive and not dead and clickEnabled and clickEpoch==epoch
             end
@@ -1785,11 +1786,18 @@ local water={
                         if lastValue and current>lastValue then lastGain=os.clock() end
                         lastValue=current
                         if os.clock()-lastGain>5 then setWaterClick(false,"Kein Wasser-Anstieg mehr."); return end
-                        clickRemote:FireServer()
-                        clickCount=clickCount+1
+                        for _=1,clicksPerTick do
+                            if not valid(epoch) or not clickRemote or not clickRemote:IsDescendantOf(RS) then break end
+                            clickRemote:FireServer()
+                            clickCount=clickCount+1
+                        end
                         if os.clock()-lastReport>=1 then
                             local now=os.clock()
-                            clickStatus.Text=string.format("%.0f/s | %d gesendet",(clickCount-reportCount)/(now-lastReport),clickCount)
+                            local actual=(clickCount-reportCount)/(now-lastReport)
+                            clickStatus.Text=string.format("%.0f/s | %d gesendet",actual,clickCount)
+                            if math.floor(now/5)~=math.floor(lastReport/5) then
+                                print(string.format("[Inxv] Water ServerClick: %.0f/s gesendet | Wasser %s",actual,fmt(current)))
+                            end
                             reportCount=clickCount; lastReport=now
                         end
                     end)
@@ -1806,24 +1814,32 @@ local water={
             n=normalizeStat(n)
             return pickupWords[n]==true
         end
+        local lootWords={treasure=true,treasures=true,pickup=true,pickups=true,collectible=true,collectibles=true,loot=true,drop=true,drops=true,schatz=true,chest=true,chests=true}
+        local function namedLoot(n)
+            -- Split camel-case and separators; "WoodSled_Rope" is not a "drop".
+            n=tostring(n or ""):gsub("(%l)(%u)","%1 %2"):lower()
+            for word in n:gmatch("%a+") do
+                if lootWords[word] then return true end
+            end
+            return false
+        end
         local function safePath(o)
             local p=o
             while p and p~=WS and p~=pg do
-                if forbiddenName(p.Name) then return false end
+                local n=normalizeStat(p.Name)
+                if forbiddenName(p.Name) or n=="decor" or n=="decoration" or n=="decorations" or n=="gate" or n=="gates" then return false end
                 p=p.Parent
             end
             return true
         end
         local function treasureContext(o)
+            if not safePath(o) then return false end
             local p=o
-            local known=false
             while p and p~=WS and p~=pg do
-                if forbiddenName(p.Name) then return false end
-                local n=normalizeStat(p.Name)
-                if n:find("treasure",1,true) or n:find("pickup",1,true) or n:find("collectible",1,true) or n:find("loot",1,true) or n:find("drop",1,true) or n:find("schatz",1,true) then known=true end
+                if namedLoot(p.Name) then return true end
                 p=p.Parent
             end
-            return known
+            return false
         end
         local function positionOf(o)
             local p=o.Parent
@@ -1876,14 +1892,11 @@ local water={
         local lootModels={}
         local trackedUI={}
         local dirtyPickup=true
-        local function namedLoot(n)
-            n=normalizeStat(n)
-            for _,word in ipairs({"treasure","pickup","collectible","loot","drop","schatz","chest"}) do
-                if n:find(word,1,true) then return true end
+        local freshModels={}
+        local function track(o,added)
+            if added and o:IsA("Model") and safePath(o) then
+                freshModels[o]=os.clock()
             end
-            return false
-        end
-        local function track(o)
             if o:IsA("ProximityPrompt") or o:IsA("ClickDetector") then
                 tracked[o]=true; dirtyPickup=true
             elseif (o:IsA("Model") or o:IsA("BasePart")) and namedLoot(o.Name) and safePath(o) then
@@ -1895,8 +1908,8 @@ local water={
         end
         for _,o in ipairs(WS:GetDescendants()) do track(o) end
         for _,o in ipairs(pg:GetDescendants()) do trackUI(o) end
-        bind(WS.DescendantAdded,track,pageConnections)
-        bind(WS.DescendantRemoving,function(o) tracked[o]=nil; lootModels[o]=nil end,pageConnections)
+        bind(WS.DescendantAdded,function(o) track(o,true) end,pageConnections)
+        bind(WS.DescendantRemoving,function(o) tracked[o]=nil; lootModels[o]=nil; freshModels[o]=nil end,pageConnections)
         bind(pg.DescendantAdded,trackUI,pageConnections)
         bind(pg.DescendantRemoving,function(o) trackedUI[o]=nil end,pageConnections)
         local heldPrompt=nil
@@ -1927,6 +1940,7 @@ local water={
             local nextLog=0
             local nextScan=0
             local nextUI=0
+            local loggedUI=setmetatable({},{__mode="k"})
             while alive and not dead do
                 task.wait(pickupEnabled and 0.05 or 0.15)
                 if not alive or dead then break end
@@ -1941,6 +1955,7 @@ local water={
                         if not r or not cam then return end
                         local chosen,best,part,pos=nil,math.huge,nil,nil
                         local candidates,nearby,inNativeRange=0,0,0
+                        local detail={}
                         for o in pairs(tracked) do
                             if o:IsDescendantOf(WS) then
                                 local at,owner=positionOf(o)
@@ -1955,8 +1970,8 @@ local water={
                                         candidates=candidates+1
                                         local native=d<=o.MaxActivationDistance
                                         if native then inNativeRange=inNativeRange+1 end
-                                        -- Attempt ordinary collection even beyond the old script radius.
-                                        -- Do not modify the experience's activation properties or assume success.
+                                        if os.clock()>=nextLog then detail[#detail+1]={o=o,d=d,native=native} end
+                                        -- Discovery is long-range; ordinary collection respects the game's interaction range.
                                         local eligible=o:IsA("ProximityPrompt") and o.HoldDuration<=2
                                         if o:IsA("ClickDetector") then
                                             if directClick then eligible=true
@@ -1965,9 +1980,8 @@ local water={
                                                 eligible=onScreen and screen.Z>0
                                             end
                                         end
-                                        local priority=d+(native and 0 or pickupRadius)
-                                        local retry=native and 0.5 or 2
-                                        if eligible and priority<best and os.clock()-(lastAttempt[o] or -math.huge)>=retry then chosen,best,part,pos=o,priority,owner,at end
+                                        local priority=d
+                                        if native and eligible and priority<best and os.clock()-(lastAttempt[o] or -math.huge)>=0.5 then chosen,best,part,pos=o,priority,owner,at end
                                     end
                                 end
                             end
@@ -2008,17 +2022,40 @@ local water={
                                     lastAttempt[o]=os.clock()
                                     local p=o.AbsolutePosition+o.AbsoluteSize/2
                                     sent=safeTap(p,o)
+                                    if sent and not loggedUI[o] then
+                                        loggedUI[o]=true
+                                        print("[Inxv] Pickup GUI control: "..o:GetFullName())
+                                    end
                                     break
                                 end
                             end
                         end
                         if not alive or dead or epoch~=pickupEpoch then return end
                         if sent then pickupCount=pickupCount+1 end
-                        pickupStatus.Text=string.format("500 Studs | %d Objekte | %d Versuche",candidates,pickupCount)
+                        pickupStatus.Text=string.format("%d erkannt | %d erreichbar | %d Vers.",candidates,inNativeRange,pickupCount)
                         if os.clock()>=nextLog then
                             print(string.format("[Inxv] Pickup Aura: %d Interaktionen in %d Studs | %d passend | %d in Spielreichweite | %d Versuche (nicht bestaetigte Abholungen)",nearby,pickupRadius,candidates,inNativeRange,pickupCount))
+                            table.sort(detail,function(a,b) return a.d<b.d end)
+                            for i=1,math.min(4,#detail) do
+                                local q=detail[i]
+                                print(string.format("[Inxv] Pickup candidate: %s | %s | %.1f/%s Studs",q.o:GetFullName(),q.o.ClassName,q.d,tostring(q.o.MaxActivationDistance)))
+                            end
                             local models=logLootModels(r)
                             print("[Inxv] Loot models within radius: "..models)
+                            local fresh={}
+                            local now=os.clock()
+                            for o,t in pairs(freshModels) do
+                                if now-t>12 or not o:IsDescendantOf(WS) then
+                                    freshModels[o]=nil
+                                elseif safePath(o) then
+                                    local d=(o:GetPivot().Position-r.Position).Magnitude
+                                    if d<=pickupRadius then fresh[#fresh+1]={o=o,d=d} end
+                                end
+                            end
+                            table.sort(fresh,function(a,b) return a.d<b.d end)
+                            for i=1,math.min(4,#fresh) do
+                                print(string.format("[Inxv] New world model (unconfirmed): %s | %.1f Studs",fresh[i].o:GetFullName(),fresh[i].d))
+                            end
                             nextLog=os.clock()+3
                         end
                     end)
@@ -2062,13 +2099,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 3   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 4   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 3   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 4   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
