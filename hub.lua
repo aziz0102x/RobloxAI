@@ -1,4 +1,4 @@
--- Inxv Hub v6.4 | Mobile-first module launcher
+-- Inxv Hub v6.5 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -118,7 +118,7 @@ make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.from
 local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 6 . 4   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 6 . 5   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
 local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
 local unloadHub,renderHub,openModule
@@ -1495,7 +1495,20 @@ local water={
         label(panel,"SPIELABLAUF",10,3,408,16,10,C.muted,Enum.Font.GothamBold)
         label(panel,"Wasser sammeln  >  See leeren  >  Schätze bergen",10,20,408,19,12,C.white,Enum.Font.GothamBold)
         local status=label(panel,"Live-Monitor | Nicht lesbare Werte: —",10,39,408,16,10,C.muted)
-        ctx.button(body,"Bibliothek",8,215,428,34,function() renderHub() end,pageConnections,C.card)
+        local pickupEnabled=false
+        local pickupEpoch=0
+        local pickupCount=0
+        local pickupBtn
+        local pickupStatus=label(panel,"Pickup Aura aus",10,39,408,16,10,C.muted)
+        status.Visible=false
+        pickupBtn=ctx.button(body,"PICKUP AURA: AUS",8,215,208,34,function()
+            pickupEnabled=not pickupEnabled
+            pickupEpoch=pickupEpoch+1
+            pickupBtn.Text=pickupEnabled and "PICKUP AURA: AN" or "PICKUP AURA: AUS"
+            pickupBtn.TextColor3=pickupEnabled and waterColor or C.white
+            pickupStatus.Text=pickupEnabled and "Suche Sammelobjekte ..." or "Pickup Aura aus"
+        end,pageConnections,C.card)
+        ctx.button(body,"Bibliothek",228,215,208,34,function() renderHub() end,pageConnections,C.card)
         local previous,previousTime
         local function refresh()
             local values={}
@@ -1532,8 +1545,173 @@ local water={
                 if not pcall(refresh) then status.Text="Spielwerte derzeit nicht lesbar." end
             end
         end)
-        print("[Inxv] Drain Water module loaded | read-only live monitor")
-        return function() alive=false; pcall(task.cancel,worker) end
+        -- Use only ordinary, nearby pickup interactions, never purchase or unverified remotes.
+        local pickupWords={pickup=true,collect=true,collecttreasure=true,pickuptreasure=true,collectitem=true,pickupitem=true,einsammeln=true,aufheben=true,schatzeinsammeln=true,schatzaufheben=true}
+        local function forbiddenName(n)
+            n=string.lower(tostring(n or ""))
+            for _,word in ipairs({"shop","buy","purchase","robux","premium","gamepass","sell","upgrade","kaufen","verkaufen","trade","price","preis"}) do
+                if n:find(word,1,true) then return true end
+            end
+            return n:find("",1,true)~=nil
+        end
+        local function pickupName(n)
+            n=normalizeStat(n)
+            return pickupWords[n]==true
+        end
+        local function treasureContext(o)
+            local p=o
+            local known=false
+            while p and p~=WS and p~=pg do
+                if forbiddenName(p.Name) then return false end
+                local n=normalizeStat(p.Name)
+                if n:find("treasure",1,true) or n:find("pickup",1,true) or n:find("collectible",1,true) or n:find("loot",1,true) or n:find("drop",1,true) or n:find("schatz",1,true) then known=true end
+                p=p.Parent
+            end
+            return known
+        end
+        local function positionOf(o)
+            local p=o.Parent
+            if p and p:IsA("Attachment") then return p.WorldPosition,p.Parent end
+            if p and p:IsA("BasePart") then return p.Position,p end
+            if p and p:IsA("Model") then return p:GetPivot().Position,p end
+            return nil
+        end
+        local function visibleUI(o)
+            local p=o
+            while p and p~=pg do
+                if p:IsA("GuiObject") and not p.Visible then return false end
+                if p:IsA("ScreenGui") and not p.Enabled then return false end
+                if forbiddenName(p.Name) then return false end
+                p=p.Parent
+            end
+            return p==pg
+        end
+        local function safeTap(p,expected)
+            local ok,hits=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return false end
+            local reached=expected==nil
+            for _,o in ipairs(hits) do
+                if visibleUI(o) then
+                    if expected and (o==expected or o:IsDescendantOf(expected)) then reached=true; break end
+                    if o:IsA("GuiButton") or o:IsA("TextBox") or o:IsDescendantOf(gui) or (o.Active and (not expected or not expected:IsDescendantOf(o))) then return false end
+                end
+            end
+            if not reached then return false end
+            local areaOK,area=pcall(function() return GS:GetInsetArea(Enum.ScreenInsets.None) end)
+            if not areaOK or typeof(area)~="Rect" then return false end
+            local screen=p-area.Min
+            if screen.X<area.Width*0.12 or screen.X>area.Width*0.88 or screen.Y<area.Height*0.18 or screen.Y>area.Height*0.85 then return false end
+            local coreOK,coreHits=pcall(function() return game:GetService("CoreGui"):GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not coreOK then return false end
+            for _,o in ipairs(coreHits) do
+                if o:IsA("GuiButton") and o.Visible then return false end
+            end
+            local got,vim=pcall(function() return game:GetService("VirtualInputManager") end)
+            if not got or not vim then return false end
+            local x,y=math.floor(screen.X+0.5),math.floor(screen.Y+0.5)
+            local sent=pcall(function()
+                vim:SendMouseButtonEvent(x,y,0,true,game,0)
+                vim:SendMouseButtonEvent(x,y,0,false,game,0)
+            end)
+            if not sent then pcall(function() vim:SendMouseButtonEvent(x,y,0,false,game,0) end) end
+            return sent
+        end
+        local tracked={}
+        local function track(o)
+            if o:IsA("ProximityPrompt") or o:IsA("ClickDetector") then tracked[o]=true end
+        end
+        for _,o in ipairs(WS:GetDescendants()) do track(o) end
+        bind(WS.DescendantAdded,track,pageConnections)
+        bind(WS.DescendantRemoving,function(o) tracked[o]=nil end,pageConnections)
+        local heldPrompt=nil
+        local lastAttempt=setmetatable({},{__mode="k"})
+        local pickupWorker=task.spawn(function()
+            local nextLog=0
+            while alive and not dead do
+                task.wait(0.25)
+                if not alive or dead then break end
+                if pickupEnabled and not GS.MenuIsOpen and not UIS:GetFocusedTextBox() then
+                    local epoch=pickupEpoch
+                    local ok,err=pcall(function()
+                        local c=player.Character
+                        local r=c and c:FindFirstChild("HumanoidRootPart")
+                        local cam=WS.CurrentCamera
+                        if not r or not cam then return end
+                        local chosen,best,part,pos=nil,math.huge,nil,nil
+                        local candidates,nearby=0,0
+                        for o in pairs(tracked) do
+                            if o:IsDescendantOf(WS) then
+                                local at,owner=positionOf(o)
+                                if at then
+                                    local d=(at-r.Position).Magnitude
+                                    if d<=60 then nearby=nearby+1 end
+                                    local allowed=treasureContext(o)
+                                    if o:IsA("ProximityPrompt") then
+                                        allowed=o.Enabled and not forbiddenName(o.ActionText) and not forbiddenName(o.ObjectText) and (pickupName(o.ActionText) or (allowed and pickupName(o.Name)))
+                                    end
+                                    if allowed and d<=math.min(60,o.MaxActivationDistance) then
+                                        candidates=candidates+1
+                                        if d<best and os.clock()-(lastAttempt[o] or -math.huge)>=1.25 then chosen,best,part,pos=o,d,owner,at end
+                                    end
+                                end
+                            end
+                        end
+                        local sent=false
+                        if chosen then
+                            lastAttempt[chosen]=os.clock()
+                            if chosen:IsA("ProximityPrompt") and chosen.HoldDuration<=2 then
+                                heldPrompt=chosen
+                                chosen:InputHoldBegin()
+                                task.wait(math.max(0.1,chosen.HoldDuration+0.08))
+                                chosen:InputHoldEnd()
+                                heldPrompt=nil
+                                sent=true
+                            elseif chosen:IsA("ClickDetector") and minimized then
+                                local point,onScreen=cam:WorldToScreenPoint(pos)
+                                if onScreen and point.Z>0 then
+                                    local rp=RaycastParams.new()
+                                    rp.FilterType=Enum.RaycastFilterType.Exclude
+                                    rp.FilterDescendantsInstances={c}
+                                    local hit=WS:Raycast(cam.CFrame.Position,pos-cam.CFrame.Position,rp)
+                                    if hit and (hit.Instance==part or hit.Instance:IsDescendantOf(part)) then
+                                        sent=safeTap(Vector2.new(point.X,point.Y),nil)
+                                    end
+                                end
+                            end
+                        elseif minimized then
+                            for _,o in ipairs(pg:GetDescendants()) do
+                                if o:IsA("GuiButton") and not o:IsDescendantOf(gui) and o.Active and visibleUI(o) and treasureContext(o) and (pickupName(o.Name) or (o:IsA("TextButton") and pickupName(o.Text))) and os.clock()-(lastAttempt[o] or -math.huge)>=1.25 then
+                                    lastAttempt[o]=os.clock()
+                                    local p=o.AbsolutePosition+o.AbsoluteSize/2
+                                    sent=safeTap(p,o)
+                                    break
+                                end
+                            end
+                        end
+                        if not alive or dead or epoch~=pickupEpoch then return end
+                        if sent then pickupCount=pickupCount+1 end
+                        pickupStatus.Text=string.format("Pickup: %d Versuche | %d passende Objekte",pickupCount,candidates)
+                        if os.clock()>=nextLog then
+                            print(string.format("[Inxv] Pickup Aura: %d Interaktionen in 60 Studs | %d passend | %d Versuche",nearby,candidates,pickupCount))
+                            nextLog=os.clock()+4
+                        end
+                    end)
+                    if not ok then
+                        if heldPrompt then pcall(function() heldPrompt:InputHoldEnd() end); heldPrompt=nil end
+                        pickupEnabled=false; pickupEpoch=pickupEpoch+1
+                        pickupBtn.Text="PICKUP AURA: AUS"; pickupBtn.TextColor3=C.white
+                        pickupStatus.Text="Pickup gestoppt. Console prüfen."
+                        warn("[Inxv] Pickup Aura: "..tostring(err))
+                    end
+                end
+            end
+        end)
+        print("[Inxv] Drain Water module loaded | Pickup Aura")
+        return function()
+            alive=false; pickupEnabled=false; pickupEpoch=pickupEpoch+1
+            if heldPrompt then pcall(function() heldPrompt:InputHoldEnd() end); heldPrompt=nil end
+            pcall(task.cancel,worker); pcall(task.cancel,pickupWorker)
+        end
     end
 }
 table.insert(modules,water)
@@ -1556,13 +1734,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 6 . 4   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.title; subtitle.Text="V 6 . 5   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 6 . 4   /   READY"
+        title.Text="Inxv Hub"; subtitle.Text="V 6 . 5   /   READY"
         local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
         corner(hero,18); stroke(hero,C.border)
         make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
