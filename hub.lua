@@ -1,4 +1,4 @@
--- Inxv Hub v6.5 | Mobile-first module launcher
+-- Inxv Hub v7.0 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -26,12 +26,12 @@ if pg:FindFirstChild("OfflineLernKI") then
 end
 
 local C={
-    bg=Color3.fromRGB(15,19,24), panel=Color3.fromRGB(23,30,37),
-    card=Color3.fromRGB(34,44,51), hover=Color3.fromRGB(47,59,67),
-    border=Color3.fromRGB(55,70,77), white=Color3.fromRGB(241,246,249),
-    muted=Color3.fromRGB(157,174,185), purple=Color3.fromRGB(170,245,130),
-    cyan=Color3.fromRGB(119,221,209), green=Color3.fromRGB(170,245,130),
-    red=Color3.fromRGB(255,142,142)
+    bg=Color3.fromRGB(13,16,29), panel=Color3.fromRGB(22,27,46),
+    card=Color3.fromRGB(32,39,62), hover=Color3.fromRGB(44,53,82),
+    border=Color3.fromRGB(57,67,99), white=Color3.fromRGB(245,247,255),
+    muted=Color3.fromRGB(169,181,209), purple=Color3.fromRGB(161,151,255),
+    cyan=Color3.fromRGB(112,210,255), green=Color3.fromRGB(108,235,184),
+    red=Color3.fromRGB(255,132,157)
 }
 local dead=false
 local rootConnections, pageConnections={},{}
@@ -39,6 +39,7 @@ local activeCleanup
 local transition=0
 local page="hub"
 local minimized=false
+local layoutPage
 local function make(class,parent,props)
     local o=Instance.new(class)
     for k,v in pairs(props or {}) do o[k]=v end
@@ -75,9 +76,9 @@ local function button(parent,t,x,y,w,h,fn,scope,bg,fg)
     local b=make("TextButton",parent,{
         Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=bg or C.card,
         BorderSizePixel=0,AutoButtonColor=false,Text=t,TextColor3=fg or C.white,
-        Font=Enum.Font.GothamBold,TextSize=13
+        Font=Enum.Font.GothamBold,TextSize=14
     })
-    corner(b,12)
+    corner(b,13)
     local press=make("UIScale",b,{Scale=1})
     bind(b.InputBegan,function(i)
         if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then tw(press,0.12,{Scale=0.93}) end
@@ -86,8 +87,16 @@ local function button(parent,t,x,y,w,h,fn,scope,bg,fg)
         if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then tw(press,0.2,{Scale=1}) end
     end,scope)
     local normal=bg or C.card
-    bind(b.MouseEnter,function() tw(b,0.16,{BackgroundColor3=normal:Lerp(C.white,0.08)}) end,scope)
-    bind(b.MouseLeave,function() tw(b,0.16,{BackgroundColor3=normal}) end,scope)
+    local hovered=false
+    local function paint()
+        if not b.Parent then return end
+        local active=b.Text:find(": AN",1,true)~=nil
+        local color=active and Color3.fromRGB(32,79,79) or normal
+        b.BackgroundColor3=hovered and color:Lerp(C.white,0.07) or color
+    end
+    bind(b:GetPropertyChangedSignal("Text"),paint,scope)
+    bind(b.MouseEnter,function() hovered=true; paint() end,scope)
+    bind(b.MouseLeave,function() hovered=false; paint() end,scope)
     bind(b.Activated,function()
         if not dead then fn() end
     end,scope)
@@ -99,30 +108,38 @@ local signal=make("BindableEvent",gui,{Name="UnloadSignal"})
 local safe=make("Frame",gui,{Name="SafeViewport",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Active=false})
 local shell=make("CanvasGroup",safe,{
     Name="Window",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
-    Size=UDim2.fromOffset(470,340),BackgroundColor3=C.bg,BorderSizePixel=0,GroupTransparency=1
+    Size=UDim2.fromOffset(620,300),BackgroundColor3=C.bg,BorderSizePixel=0,GroupTransparency=1
 })
-corner(shell,18); stroke(shell,C.border,1)
-make("UIGradient",shell,{Rotation=125,Color=ColorSequence.new(Color3.fromRGB(255,255,255),Color3.fromRGB(222,231,238))})
+corner(shell,22); stroke(shell,C.border,1)
 local scale=make("UIScale",shell,{Scale=1})
-local accent=make("Frame",shell,{Position=UDim2.fromOffset(18,0),Size=UDim2.new(1,-36,0,2),BackgroundColor3=C.white,BorderSizePixel=0})
+local accent=make("Frame",shell,{Position=UDim2.fromOffset(20,0),Size=UDim2.new(1,-40,0,3),BackgroundColor3=C.white,BorderSizePixel=0})
+corner(accent,3)
 local gradient=make("UIGradient",accent,{Color=ColorSequence.new({
     ColorSequenceKeypoint.new(0,C.purple),ColorSequenceKeypoint.new(0.5,C.cyan),
     ColorSequenceKeypoint.new(1,C.purple)
 })})
-local shine=TS:Create(gradient,TweenInfo.new(2.8,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(0.65,0)})
+local shine=TS:Create(gradient,TweenInfo.new(3.2,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(0.6,0)})
 shine:Play()
-local head=make("Frame",shell,{Size=UDim2.new(1,0,0,68),BackgroundTransparency=1,Active=true})
-local logo=make("Frame",head,{Position=UDim2.fromOffset(16,14),Size=UDim2.fromOffset(40,40),BackgroundColor3=C.purple,BorderSizePixel=0,Rotation=0})
-corner(logo,12)
-make("UIGradient",logo,{Rotation=40,Color=ColorSequence.new(C.purple,Color3.fromRGB(136,214,115))})
-local logoText=label(logo,"X",0,0,40,40,18,C.bg,Enum.Font.GothamBlack)
+local head=make("Frame",shell,{Size=UDim2.new(1,0,0,60),BackgroundTransparency=1,Active=true})
+local logo=make("Frame",head,{Position=UDim2.fromOffset(12,10),Size=UDim2.fromOffset(40,40),BackgroundColor3=C.purple,BorderSizePixel=0})
+corner(logo,13)
+make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
+local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
-local title=label(head,"Inxv Hub",68,12,215,24,18,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 6 . 5   /   READY",69,37,215,17,10,C.muted,Enum.Font.GothamMedium)
-local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,69),Size=UDim2.fromOffset(446,258),BackgroundTransparency=1})
-local footer=label(shell,"INXV  /  LOCAL SESSION                                  NO PURCHASES",18,318,434,16,10,C.muted,Enum.Font.GothamMedium)
+local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
+local subtitle=label(head,"V 7 . 0   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
+local footer=label(shell,"",0,0,1,1,10,C.muted)
+footer.Visible=false
 local unloadHub,renderHub,openModule
-local minBtn,closeBtn
+local minBtn,closeBtn,consoleBtn
+local function rect(o,x,y,w,h)
+    o.Position=UDim2.fromOffset(x,y); o.Size=UDim2.fromOffset(w,h)
+end
+local function section(parent)
+    local f=make("Frame",parent,{BackgroundColor3=C.panel,BorderSizePixel=0})
+    corner(f,16); stroke(f); return f
+end
 local function viewport()
     local size=safe.AbsoluteSize
     if size.X>0 and size.Y>0 then return size end
@@ -131,7 +148,22 @@ local function viewport()
 end
 local function fit()
     local v=viewport()
-    scale.Scale=math.clamp(math.min(1,(v.X-24)/470,(v.Y-26)/340),0.1,0.83)
+    local wide=v.X>=v.Y*1.25
+    local width,height=wide and 620 or 360,wide and 300 or 506
+    local bw,bh=width-24,height-76
+    local sw,sh=minimized and 292 or width,minimized and 60 or height
+    scale.Scale=math.clamp(math.min(1.08,(v.X-16)/sw,(v.Y-16)/sh),0.1,1.08)
+    shell.Size=UDim2.fromOffset(sw,sh)
+    rect(body,12,64,bw,bh)
+    rect(title,62,10,math.max(44,sw-216),23)
+    rect(subtitle,63,33,math.max(44,sw-216),15)
+    if consoleBtn then rect(consoleBtn,sw-144,8,56,44) end
+    if minBtn then rect(minBtn,sw-82,8,36,44) end
+    if closeBtn then rect(closeBtn,sw-40,8,32,44) end
+    if layoutPage then layoutPage(wide,bw,bh) end
+end
+local function dock()
+    shell.Position=minimized and UDim2.fromScale(0.5,0.13) or UDim2.fromScale(0.5,0.5)
 end
 fit()
 local cameraConnection
@@ -139,19 +171,19 @@ local function watchCamera()
     if cameraConnection then cameraConnection:Disconnect(); cameraConnection=nil end
     local camera=WS.CurrentCamera
     if camera then cameraConnection=camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-        fit(); shell.Position=UDim2.fromScale(0.5,0.5)
+        fit(); dock()
     end) end
     fit()
 end
 bind(WS:GetPropertyChangedSignal("CurrentCamera"),watchCamera)
 bind(safe:GetPropertyChangedSignal("AbsoluteSize"),function()
-    fit(); shell.Position=UDim2.fromScale(0.5,0.5)
+    fit(); dock()
 end)
 watchCamera()
 local drag,origin,startPos
 bind(head.InputBegan,function(i)
     if i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1 then return end
-    if i.Position.X>head.AbsolutePosition.X+head.AbsoluteSize.X-184*scale.Scale then return end
+    if i.Position.X>head.AbsolutePosition.X+head.AbsoluteSize.X-150*scale.Scale then return end
     drag=i; origin=i.Position
     startPos=shell.AbsolutePosition-safe.AbsolutePosition+shell.AbsoluteSize/2
 end)
@@ -167,13 +199,13 @@ bind(UIS.InputEnded,function(i) if i==drag then drag=nil end end)
 local function toggleMin()
     minimized=not minimized
     minBtn.Text=minimized and "+" or "−"
-    body.Visible=not minimized; footer.Visible=not minimized
-    fit()
-    tw(shell,0.28,{Size=UDim2.fromOffset(470,minimized and 68 or 340),Position=minimized and UDim2.fromScale(0.5,0.16) or UDim2.fromScale(0.5,0.5)})
+    body.Visible=not minimized
+    fit(); dock()
+    shell.GroupTransparency=0.16
+    tw(shell,0.2,{GroupTransparency=0})
 end
-local consoleBtn
 local consoleOpening=false
-consoleBtn=button(head,"Console",292,17,66,34,function()
+consoleBtn=button(head,"Log",292,8,56,44,function()
     if consoleOpening or dead then return end
     consoleOpening=true
     task.spawn(function()
@@ -189,15 +221,18 @@ consoleBtn=button(head,"Console",292,17,66,34,function()
             consoleBtn.Text="/console"
             warn("[Inxv] Developer console unavailable; use /console in chat.")
             task.wait(2)
-            if not dead and consoleBtn.Parent then consoleBtn.Text="Console" end
+            if not dead and consoleBtn.Parent then consoleBtn.Text="Log" end
         end
         consoleOpening=false
     end)
 end,rootConnections,C.card)
-consoleBtn.TextSize=11
-minBtn=button(head,"−",365,17,38,34,toggleMin,rootConnections,C.card)
-closeBtn=button(head,"×",410,17,44,34,function() unloadHub(false) end,rootConnections,Color3.fromRGB(49,32,30),C.red)
+consoleBtn.TextSize=13
+minBtn=button(head,"−",365,8,36,44,toggleMin,rootConnections,C.card)
+closeBtn=button(head,"×",410,8,32,44,function() unloadHub(false) end,rootConnections,Color3.fromRGB(49,32,30),C.red)
+minBtn.TextSize=20; closeBtn.TextSize=20
+fit()
 local function clearPage()
+    layoutPage=nil
     if activeCleanup then pcall(activeCleanup); activeCleanup=nil end
     disconnect(pageConnections)
     for _,o in ipairs(body:GetChildren()) do o:Destroy() end
@@ -288,16 +323,20 @@ local titan={
         end
         local fields={}
         local main=make("Frame",body,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
+        local statsPanel=section(main)
+        local statsTitle=label(statsPanel,"LIVE / TITAN",12,5,170,22,11,C.purple,Enum.Font.GothamBold)
+        local statTiles={}
         for i,k in ipairs({"power","wins","rebirth"}) do
-            local tile=make("Frame",main,{Position=UDim2.fromOffset(8+(i-1)*145,3),Size=UDim2.fromOffset(138,56),BackgroundColor3=C.panel,BorderSizePixel=0})
-            corner(tile,11); stroke(tile)
-            label(tile,string.upper(k),10,4,118,17,10,C.muted,Enum.Font.GothamBold)
-            fields[k]=label(tile,"—",10,22,118,28,22,k=="power" and C.green or C.white,Enum.Font.GothamBold)
+            local tile=make("Frame",statsPanel,{BackgroundColor3=C.card,BorderSizePixel=0})
+            corner(tile,11); statTiles[k]=tile
+            label(tile,string.upper(k),9,3,95,16,10,C.muted,Enum.Font.GothamBold)
+            fields[k]=label(tile,"—",9,18,140,26,19,k=="power" and C.green or C.white,Enum.Font.GothamBold)
         end
-        local rateLabel=label(main,"POWER/S  —",9,65,210,18,12,C.cyan,Enum.Font.GothamBold)
-        local bagLabel=label(main,"TRAINING  —",224,65,212,18,11,C.muted,Enum.Font.GothamMedium)
-        bagLabel.TextXAlignment=Enum.TextXAlignment.Right
-        local state=label(main,"Bereit",9,86,427,19,11,C.muted)
+        local rateLabel=label(statsPanel,"POWER/S  —",12,0,170,20,12,C.cyan,Enum.Font.GothamBold)
+        local bagLabel=label(statsPanel,"TRAINING  —",12,0,170,20,11,C.muted,Enum.Font.GothamMedium)
+        local state=label(main,"Bereit",0,0,100,20,11,C.muted)
+        local actionsPanel=section(main)
+        local actionsTitle=label(actionsPanel,"STEUERUNG",12,4,220,19,11,C.purple,Enum.Font.GothamBold)
         local alive=true
         local farmWorker, farmMode=nil,nil
         local farmToken=0
@@ -698,24 +737,24 @@ local titan={
         local function setRoute(v)
             main.Visible=not v; routePage.Visible=v
         end
-        label(main,"AUTOMATIK",9,111,420,15,10,C.muted,Enum.Font.GothamBold)
-        clickBtn=ctx.button(main,"SERVERCLICK: AUS",8,130,138,36,function()
+        
+        clickBtn=ctx.button(actionsPanel,"SERVERCLICK: AUS",8,130,138,36,function()
             setClick(not clickEnabled)
             clickCount=0
             message(clickEnabled and "Prüfe Click-Event ..." or "ServerClick aus.")
         end,pageConnections,C.card)
-        rebirthBtn=ctx.button(main,"REBIRTH: AUS",154,130,136,36,function()
+        rebirthBtn=ctx.button(actionsPanel,"REBIRTH: AUS",154,130,136,36,function()
             setRebirth(not rebirthEnabled)
             message(rebirthEnabled and "Warte auf 100% Wiedergeburt." or "Auto Rebirth aus.")
         end,pageConnections,C.card)
-        clickBtn.TextSize=11
-        rebirthBtn.TextSize=11
-        auraBtn=ctx.button(main,"KILLAURA: AUS",298,130,138,36,function()
+        clickBtn.TextSize=13
+        rebirthBtn.TextSize=13
+        auraBtn=ctx.button(actionsPanel,"KILLAURA: AUS",298,130,138,36,function()
             setAura(not auraEnabled)
             message(auraEnabled and "PvE-Aura: Gegner suchen. Hub minimieren." or "KillAura aus.")
         end,pageConnections,C.card)
-        auraBtn.TextSize=11
-        speedBtn=ctx.button(main,"SPEED x3: AUS",8,172,208,36,function()
+        auraBtn.TextSize=13
+        speedBtn=ctx.button(actionsPanel,"SPEED x3: AUS",8,172,208,36,function()
             speedEnabled=not speedEnabled
             if speedEnabled then
                 local _,h=character()
@@ -726,20 +765,20 @@ local titan={
             speedBtn.Text=speedEnabled and "SPEED x3: AN" or "SPEED x3: AUS"
             speedBtn.TextColor3=speedEnabled and C.green or C.white
         end,pageConnections,C.card)
-        local autoBtn=ctx.button(main,"AUTO POWER",228,172,208,36,function()
+        local autoBtn=ctx.button(actionsPanel,"AUTO POWER",228,172,208,36,function()
             if farmMode=="power" then stopFarm("Auto Power gestoppt.",true)
             else beginFarm("power") end
         end,pageConnections,C.card)
-        ctx.button(main,"STOP",8,217,138,32,function() stopFarm() end,pageConnections,Color3.fromRGB(70,38,43),C.red)
-        ctx.button(main,"Wandroute",154,217,136,32,function() setRoute(true) end,pageConnections,C.card)
-        ctx.button(main,"Bibliothek",298,217,138,32,function() renderHub() end,pageConnections,C.card)
-        label(routePage,"WANDROUTE",9,4,420,24,17,C.white,Enum.Font.GothamBold)
+        local stopBtn=ctx.button(actionsPanel,"STOP",8,217,138,32,function() stopFarm() end,pageConnections,Color3.fromRGB(70,38,43),C.red)
+        local routesBtn=ctx.button(main,"Wandroute",154,217,136,32,function() setRoute(true) end,pageConnections,C.card)
+        local libraryBtn=ctx.button(main,"Bibliothek",298,217,138,32,function() renderHub() end,pageConnections,C.card)
+        local routeTitle=label(routePage,"Wandroute",9,4,420,24,19,C.white,Enum.Font.GothamBold)
         local pointsLabel=label(routePage,"0 Wegpunkte",9,34,426,23,13,C.green,Enum.Font.GothamBold)
         routeStatus=label(routePage,"Markiere die gewünschten Wandpositionen.",9,65,426,25,12,C.muted)
         local function updatePoints()
             pointsLabel.Text=tostring(#route).." Wegpunkte"
         end
-        ctx.button(routePage,"Wandpunkt hinzufügen",8,103,208,42,function()
+        local addPointBtn=ctx.button(routePage,"Wandpunkt hinzufügen",8,103,208,42,function()
             if farmMode then return end
             local _,_,r=character()
             if r and #route<32 then
@@ -752,11 +791,69 @@ local titan={
             if farmMode=="wins" then stopFarm("Route gestoppt.",true)
             else beginFarm("wins") end
         end,pageConnections,C.green,C.bg)
-        ctx.button(routePage,"Route löschen",8,153,208,42,function()
+        local clearRouteBtn=ctx.button(routePage,"Route löschen",8,153,208,42,function()
             stopFarm(nil,true); table.clear(route); updatePoints(); message("Wandroute gelöscht.")
         end,pageConnections,C.card)
-        ctx.button(routePage,"STOP",228,153,208,42,function() stopFarm() end,pageConnections,Color3.fromRGB(70,38,43),C.red)
-        ctx.button(routePage,"Zur Übersicht",8,217,428,32,function() setRoute(false) end,pageConnections,C.card)
+        local stopRouteBtn=ctx.button(routePage,"STOP",228,153,208,42,function() stopFarm() end,pageConnections,Color3.fromRGB(70,38,43),C.red)
+        local overviewBtn=ctx.button(routePage,"Zur Übersicht",8,217,428,32,function() setRoute(false) end,pageConnections,C.card)
+        layoutPage=function(wide,w,h)
+            local sw=wide and 206 or w
+            local sy=0
+            local statsH=wide and 180 or 148
+            local ax=wide and sw+10 or 0
+            local ay=wide and 0 or statsH+8
+            local aw=wide and w-ax or w
+            local ah=wide and 180 or 190
+            rect(statsPanel,0,sy,sw,statsH)
+            rect(actionsPanel,ax,ay,aw,ah)
+            if wide then
+                rect(statTiles.power,10,27,sw-20,48)
+                local half=(sw-26)/2
+                rect(statTiles.wins,10,81,half,48); rect(statTiles.rebirth,16+half,81,half,48)
+                rect(fields.power,9,18,sw-38,26)
+                rect(fields.wins,9,18,half-18,26); rect(fields.rebirth,9,18,half-18,26)
+                rect(rateLabel,12,134,sw-24,20); rect(bagLabel,12,154,sw-24,20)
+            else
+                local half=(sw-26)/2
+                rect(statTiles.power,10,27,sw-20,48)
+                rect(statTiles.wins,10,81,half,42); rect(statTiles.rebirth,16+half,81,half,42)
+                rect(fields.power,9,18,sw-38,26)
+                rect(fields.wins,9,16,half-18,24); rect(fields.rebirth,9,16,half-18,24)
+                rect(rateLabel,10,125,(sw-20)/2,19); rect(bagLabel,sw/2,125,sw/2-10,19)
+            end
+            local buttons={clickBtn,rebirthBtn,auraBtn,speedBtn,autoBtn,stopBtn}
+            local half=(aw-28)/2
+            for i,b in ipairs(buttons) do
+                local row=math.floor((i-1)/2); local col=(i-1)%2
+                rect(b,10+col*(half+8),26+row*50,half,46)
+            end
+            local bottom=wide and 184 or ay+ah+5
+            rect(state,4,bottom,w-8,20)
+            local navY=wide and 204 or h-48
+            rect(routesBtn,0,navY,(w-8)/2,wide and 20 or 46)
+            rect(libraryBtn,(w+8)/2,navY,(w-8)/2,wide and 20 or 46)
+            if wide then
+                -- Keep navigation full-size in landscape by using the lower strip.
+                rect(state,4,182,sw-8,36)
+                state.TextWrapped=true
+                rect(routesBtn,sw+10,184,(aw-8)/2,40)
+                rect(libraryBtn,sw+10+(aw+8)/2,184,(aw-8)/2,40)
+            else state.TextWrapped=true; rect(state,4,bottom,w-8,26) end
+            rect(routeTitle,8,3,w-16,26)
+            rect(pointsLabel,8,34,w-16,22)
+            rect(routeStatus,8,60,w-16,30)
+            local rw=(w-8)/2
+            rect(addPointBtn,0,94,rw,48); rect(routeBtn,rw+8,94,rw,48)
+            rect(clearRouteBtn,0,148,rw,48); rect(stopRouteBtn,rw+8,148,rw,48)
+            if wide then
+                rect(routeTitle,8,0,w-16,24); rect(pointsLabel,8,24,w-16,20)
+                rect(routeStatus,8,44,w-16,22)
+                rect(addPointBtn,0,70,rw,48); rect(routeBtn,rw+8,70,rw,48)
+                rect(clearRouteBtn,0,124,rw,48); rect(stopRouteBtn,rw+8,124,rw,48)
+            end
+            rect(overviewBtn,0,h-46,w,46)
+        end
+        fit()
         local previousPower,previousTime
         local function refresh()
             local stats=localValues()
@@ -1480,20 +1577,22 @@ local water={
             return tostring(v)
         end
         local tiles={}
+        local tileFrames={}
+        local statsPanel=section(body)
+        local waterTitle=label(statsPanel,"LIVE / WATER",12,4,180,22,11,C.cyan,Enum.Font.GothamBold)
         for i,k in ipairs({"water","money","treasures","capacity"}) do
             local x=8+((i-1)%2)*220
             local y=4+math.floor((i-1)/2)*56
-            local tile=make("Frame",body,{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(208,50),BackgroundColor3=C.panel,BorderSizePixel=0})
-            corner(tile,11); stroke(tile)
+            local tile=make("Frame",statsPanel,{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(208,50),BackgroundColor3=C.panel,BorderSizePixel=0})
+            corner(tile,11); tileFrames[k]=tile
             local names={water="WASSER",money="GELD",treasures="SCHÄTZE",capacity="KAPAZITÄT"}
             label(tile,names[k],10,2,188,17,10,C.muted,Enum.Font.GothamBold)
             tiles[k]=label(tile,"—",10,19,188,28,21,k=="water" and waterColor or C.white,Enum.Font.GothamBold)
         end
-        local rate=label(body,"WASSER/S  —",9,119,426,21,12,waterColor,Enum.Font.GothamBold)
-        local panel=make("Frame",body,{Position=UDim2.fromOffset(8,145),Size=UDim2.fromOffset(428,59),BackgroundColor3=C.panel,BorderSizePixel=0})
-        corner(panel,11); stroke(panel)
-        label(panel,"SPIELABLAUF",10,3,408,16,10,C.muted,Enum.Font.GothamBold)
-        label(panel,"Wasser sammeln  >  See leeren  >  Schätze bergen",10,20,408,19,12,C.white,Enum.Font.GothamBold)
+        local rate=label(statsPanel,"WASSER/S  —",9,119,426,21,12,waterColor,Enum.Font.GothamBold)
+        local panel=section(body)
+        local pickTitle=label(panel,"PICKUP / SCHÄTZE",12,8,408,22,13,C.cyan,Enum.Font.GothamBold)
+        local pickHint=label(panel,"Sammelt auftauchende Gegenstände.",12,34,408,22,12,C.white,Enum.Font.GothamMedium)
         local status=label(panel,"Live-Monitor | Nicht lesbare Werte: —",10,39,408,16,10,C.muted)
         local pickupEnabled=false
         local pickupEpoch=0
@@ -1501,14 +1600,37 @@ local water={
         local pickupBtn
         local pickupStatus=label(panel,"Pickup Aura aus",10,39,408,16,10,C.muted)
         status.Visible=false
-        pickupBtn=ctx.button(body,"PICKUP AURA: AUS",8,215,208,34,function()
+        pickupBtn=ctx.button(panel,"PICKUP AURA: AUS",8,215,208,34,function()
             pickupEnabled=not pickupEnabled
             pickupEpoch=pickupEpoch+1
             pickupBtn.Text=pickupEnabled and "PICKUP AURA: AN" or "PICKUP AURA: AUS"
             pickupBtn.TextColor3=pickupEnabled and waterColor or C.white
             pickupStatus.Text=pickupEnabled and "Suche Sammelobjekte ..." or "Pickup Aura aus"
         end,pageConnections,C.card)
-        ctx.button(body,"Bibliothek",228,215,208,34,function() renderHub() end,pageConnections,C.card)
+        local libraryBtn=ctx.button(body,"Bibliothek",228,215,208,34,function() renderHub() end,pageConnections,C.card)
+        layoutPage=function(wide,bw,bh)
+            local sw=wide and math.floor(bw*0.50) or bw
+            local pw=wide and bw-sw-10 or bw
+            local sh=wide and bh or 190
+            rect(statsPanel,0,0,sw,sh)
+            local half=(sw-28)/2
+            for i,k in ipairs({"water","money","treasures","capacity"}) do
+                local x=10+((i-1)%2)*(half+8)
+                local y=28+math.floor((i-1)/2)*62
+                rect(tileFrames[k],x,y,half,56)
+                rect(tiles[k],10,19,half-20,30)
+            end
+            rect(rate,12,160,sw-24,25)
+            local px=wide and sw+10 or 0
+            local py=wide and 0 or 200
+            rect(panel,px,py,pw,wide and 170 or 160)
+            rect(pickTitle,12,8,pw-24,22); rect(pickHint,12,34,pw-24,34)
+            pickHint.TextWrapped=true
+            rect(pickupBtn,12,73,pw-24,50)
+            rect(pickupStatus,12,128,pw-24,30); pickupStatus.TextWrapped=true
+            rect(libraryBtn,px,bh-46,pw,46)
+        end
+        fit()
         local previous,previousTime
         local function refresh()
             local values={}
@@ -1734,65 +1856,56 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.title; subtitle.Text="V 6 . 5   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 0   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 6 . 5   /   READY"
-        local hero=make("Frame",body,{Position=UDim2.fromOffset(5,0),Size=UDim2.fromOffset(436,105),BackgroundColor3=C.panel,BorderSizePixel=0,ClipsDescendants=true})
-        corner(hero,18); stroke(hero,C.border)
-        make("UIGradient",hero,{Rotation=15,Color=ColorSequence.new(Color3.fromRGB(149,181,154),Color3.fromRGB(255,255,255))})
-        local dot=make("Frame",hero,{Position=UDim2.fromOffset(13,14),Size=UDim2.fromOffset(6,6),BackgroundColor3=C.green,BorderSizePixel=0})
-        corner(dot,8)
-        label(hero,"SYSTEM READY",25,7,225,20,10,C.green,Enum.Font.GothamBold)
-        label(hero,"Game Library",13,29,280,34,25,C.white,Enum.Font.GothamBlack)
-        label(hero,"Wähle dein Spielmodul.",14,66,260,24,12,C.muted)
-        -- Decorative orbital rings, lightweight independent of frame rate.
-        local orbit=make("Frame",hero,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromOffset(360,52),Size=UDim2.fromOffset(104,104),BackgroundTransparency=1,Rotation=-20})
-        for i=1,3 do
-            local ring=make("Frame",orbit,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(28+i*24,12+i*18),BackgroundTransparency=1,Rotation=i*35})
-            corner(ring,100); local line=stroke(ring,C.green,1); line.Transparency=0.35+i*0.12
-        end
-        local core=make("Frame",orbit,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(24,24),BackgroundColor3=C.green,BorderSizePixel=0,Rotation=45})
-        corner(core,6)
-        local pulse=TS:Create(core,TweenInfo.new(1.5,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{BackgroundTransparency=0.5})
-        pulse:Play()
-        local spin=TS:Create(orbit,TweenInfo.new(14,Enum.EasingStyle.Linear,Enum.EasingDirection.InOut,-1,false),{Rotation=340})
-        spin:Play()
-        activeCleanup=function() pulse:Cancel(); spin:Cancel() end
-        label(body,"LIBRARY",9,114,160,20,11,C.muted,Enum.Font.GothamBold)
-        local countLabel=label(body,string.format("%02d  MODULES",#modules),300,114,135,20,10,C.green,Enum.Font.GothamBold)
-        countLabel.TextXAlignment=Enum.TextXAlignment.Right
-        local list=make("ScrollingFrame",body,{
-            Position=UDim2.fromOffset(5,139),Size=UDim2.fromOffset(436,107),
-            BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
-            ScrollBarImageColor3=C.green,CanvasSize=UDim2.fromOffset(0,0),
-            AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y
-        })
-        make("UIListLayout",list,{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder})
-        local function row(m,order)
-            local available=supported(m)
-            local r=make("Frame",list,{Size=UDim2.new(1,-5,0,76),BackgroundColor3=C.panel,BorderSizePixel=0,LayoutOrder=order})
-            corner(r,16); stroke(r)
-            local art=make("Frame",r,{Position=UDim2.fromOffset(9,9),Size=UDim2.fromOffset(58,58),BackgroundColor3=C.card,BorderSizePixel=0,ClipsDescendants=true})
-            corner(art,12)
-            make("UIGradient",art,{Rotation=45,Color=ColorSequence.new(C.green,C.muted)})
-            local letter=label(art,m.icon or string.upper(string.sub(m.title,1,1)),0,0,58,58,29,C.white,Enum.Font.GothamBlack)
-            letter.TextXAlignment=Enum.TextXAlignment.Center
-            label(r,available and "VERFÜGBAR" or "NICHT IN DIESEM SPIEL",79,6,232,16,9,available and C.green or C.muted,Enum.Font.GothamBold)
-            label(r,m.title,79,23,274,24,m.id=="drain-water" and 14 or 17,C.white,Enum.Font.GothamBold)
-            label(r,m.description or "",79,48,242,18,11,C.muted)
-            button(r,available and ">" or "–",361,17,52,42,function() if available then openModule(m) end end,pageConnections,available and C.green or C.card,available and C.bg or C.muted)
-        end
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 0   /   LIBRARY"
+        local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
+        local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
+        local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
+            ScrollBarImageColor3=C.purple,CanvasSize=UDim2.fromOffset(0,0),ScrollingDirection=Enum.ScrollingDirection.Y})
+        local cards={}
         local ordered=table.clone(modules)
         table.sort(ordered,function(a,b) if supported(a)~=supported(b) then return supported(a) end return a.id<b.id end)
-        for i,m in ipairs(ordered) do row(m,i) end
-        if #modules==0 then
-            local empty=make("Frame",list,{Size=UDim2.new(1,-5,0,26),BackgroundTransparency=1,LayoutOrder=1000})
-            label(empty,"Neue Spielmodule erscheinen hier.",10,0,410,22,11,C.muted)
+        for _,m in ipairs(ordered) do
+            local available=supported(m)
+            local r=section(library)
+            local tint=m.id=="drain-water" and C.cyan or C.purple
+            local iconTile=make("Frame",r,{BackgroundColor3=tint,BorderSizePixel=0})
+            corner(iconTile,14)
+            make("UIGradient",iconTile,{Rotation=35,Color=ColorSequence.new(tint,tint:Lerp(C.white,0.35))})
+            local letter=label(iconTile,m.icon or "X",0,0,46,46,25,C.bg,Enum.Font.GothamBlack)
+            letter.TextXAlignment=Enum.TextXAlignment.Center
+            local tag=label(r,available and "SPIEL BEREIT" or "ANDERES SPIEL",0,0,180,17,10,available and C.green or C.muted,Enum.Font.GothamBold)
+            local name=label(r,m.title,0,0,180,26,17,C.white,Enum.Font.GothamBold)
+            name.TextWrapped=true
+            local desc=label(r,m.description or "",0,0,180,20,11,C.muted)
+            local enter=button(r,available and "Öffnen  ›" or "Nicht verfügbar",0,0,100,46,function()
+                if available then openModule(m) end
+            end,pageConnections,available and tint or C.card,available and C.bg or C.muted)
+            cards[#cards+1]={r=r,art=iconTile,letter=letter,tag=tag,name=name,desc=desc,enter=enter}
         end
+        layoutPage=function(wide,w,h)
+            rect(heading,2,0,w-4,27); rect(hint,3,29,w-6,20)
+            rect(library,0,54,w,h-54)
+            local cols=wide and 2 or 1
+            local cw=wide and (w-14)/2 or w-5
+            local ch=wide and 164 or 158
+            for i,q in ipairs(cards) do
+                local x=((i-1)%cols)*(cw+8); local y=math.floor((i-1)/cols)*(ch+8)
+                rect(q.r,x,y,cw,ch)
+                rect(q.art,12,12,46,46)
+                rect(q.tag,68,9,cw-80,17)
+                rect(q.name,68,28,cw-80,40)
+                rect(q.desc,12,76,cw-24,23)
+                rect(q.enter,12,ch-58,cw-24,46)
+            end
+            library.CanvasSize=UDim2.fromOffset(0,math.ceil(#cards/cols)*(ch+8))
+        end
+        fit()
     end)
 end
 renderHub()
