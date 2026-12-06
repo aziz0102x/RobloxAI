@@ -1,4 +1,4 @@
--- Inxv Hub v7.4 | Mobile-first module launcher
+-- Inxv Hub v7.35 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 4   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 35 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -1627,6 +1627,31 @@ local water={
             setWaterClick(not clickEnabled)
         end,pageConnections,C.card)
         local libraryBtn=ctx.button(body,"Bibliothek",228,215,208,34,function() renderHub() end,pageConnections,C.card)
+        local diagEnabled=false
+        local diagBtn
+        local PPS=game:GetService("ProximityPromptService")
+        local function logPrompt(kind,p)
+            if not alive or dead or not diagEnabled or not p then return end
+            print("[INXV "..kind.."] "..p:GetFullName())
+            print(string.format("[INXV] Action: %s | Object: %s | Range: %s | Hold: %s",
+                tostring(p.ActionText),tostring(p.ObjectText),tostring(p.MaxActivationDistance),tostring(p.HoldDuration)))
+        end
+        bind(PPS.PromptShown,function(p)
+            logPrompt("SHOWN",p)
+        end,pageConnections)
+        bind(PPS.PromptTriggered,function(p,who)
+            if who==nil or who==player then logPrompt("COLLECT",p) end
+        end,pageConnections)
+        diagBtn=ctx.button(body,"DIAGNOSE: AUS",8,215,208,34,function()
+            diagEnabled=not diagEnabled
+            diagBtn.Text=diagEnabled and "DIAGNOSE: AN" or "DIAGNOSE: AUS"
+            diagBtn.TextColor3=diagEnabled and C.cyan or C.white
+            if diagEnabled then
+                print("[INXV] Treasure Diagnose bereit | Bitte Pickup Aura ausschalten und einen Schatz manuell einsammeln.")
+            else
+                print("[INXV] Treasure Diagnose beendet")
+            end
+        end,pageConnections,C.card)
         layoutPage=function(wide,bw,bh)
             local sw=wide and math.floor(bw*0.50) or bw
             local pw=wide and bw-sw-10 or bw
@@ -1649,7 +1674,9 @@ local water={
             rect(pickupStatus,12,75,pw-24,20); pickupStatus.TextWrapped=false
             rect(clickBtn,12,99,pw-24,46)
             rect(clickStatus,12,146,pw-24,21)
-            rect(libraryBtn,px,bh-46,pw,46)
+            local navW=(pw-8)/2
+            rect(diagBtn,px,bh-46,navW,46)
+            rect(libraryBtn,px+navW+8,bh-46,navW,46)
         end
         fit()
         local previous,previousTime
@@ -2069,9 +2096,9 @@ local water={
                 end
             end
         end)
-        print("[Inxv] Drain Water module loaded | Pickup Aura + ServerClick")
+        print("[Inxv] Drain Water module loaded | Pickup Aura + ServerClick + Treasure Diagnose Beta")
         return function()
-            alive=false; pickupEnabled=false; pickupEpoch=pickupEpoch+1
+            alive=false; diagEnabled=false; pickupEnabled=false; pickupEpoch=pickupEpoch+1
             clickEnabled=false; clickEpoch=clickEpoch+1; clickRemote=nil
             pcall(task.cancel,clickWorker)
             if heldPrompt then pcall(function() heldPrompt:InputHoldEnd() end); heldPrompt=nil end
@@ -2099,13 +2126,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 4   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 35 BETA   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 4   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 35 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
