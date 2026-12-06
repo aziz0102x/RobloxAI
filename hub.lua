@@ -1,4 +1,4 @@
--- Inxv Hub v7.35 Beta | Mobile-first module launcher
+-- Inxv Hub v7.5 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 35 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -1652,6 +1652,107 @@ local water={
                 print("[INXV] Treasure Diagnose beendet")
             end
         end,pageConnections,C.card)
+        -- Third-party scripts are never fetched or executed automatically.
+        local externalScripts={
+            {name="XLunaHub",url="https://xlunahub.vercel.app/scripts/loader.lua"},
+            {name="Alexandria Hub",url="https://flowauth.net/v1/ui/2e31bcde4daddac08f93224fc3e13f97.lua"},
+            {name="MilkyWayz2",url="https://vault.pandauth.com/vss/d1622e53c5311bc4"}
+        }
+        local externalOpen=false
+        local externalBusy=false
+        local selectedExternal=nil
+        local externalShade=make("Frame",safe,{
+            Name="ExternalScriptsOverlay",Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(0,0,0),
+            BackgroundTransparency=0.42,BorderSizePixel=0,Active=true,Visible=false,ZIndex=30
+        })
+        local externalWindow=make("Frame",externalShade,{
+            Name="ExternalScripts",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+            Size=UDim2.fromOffset(344,310),BackgroundColor3=C.bg,BorderSizePixel=0,Active=true,ZIndex=31
+        })
+        corner(externalWindow,20); stroke(externalWindow,C.border)
+        local externalScale=make("UIScale",externalWindow,{Scale=1})
+        local extTitle=label(externalWindow,"Externe Scripts",14,8,264,27,19,C.white,Enum.Font.GothamBold)
+        local extWarning=label(externalWindow,"Fremdcode ungeprüft. Kann eigene Key-Systeme enthalten.",14,40,316,37,11,C.muted)
+        extWarning.TextWrapped=true
+        local extStatus=label(externalWindow,"Wähle einen Hub aus.",14,228,316,29,11,C.cyan)
+        extStatus.TextWrapped=true
+        local extRows={}
+        local extStart
+        local function setExternalOpen(v)
+            externalOpen=v
+            externalShade.Visible=v
+            if v then
+                local view=viewport()
+                externalScale.Scale=math.clamp(math.min(1.08,(view.X-18)/344,(view.Y-18)/310),0.1,1.08)
+            end
+        end
+        local function updateExternalSelection()
+            for i,btn in ipairs(extRows) do
+                local selected=selectedExternal==i
+                btn.Text=(selected and "✓   " or "")..externalScripts[i].name
+                btn.TextColor3=selected and C.cyan or C.white
+            end
+            extStart.Text=externalBusy and "Wird geladen ..." or "Ausgewählten Hub starten"
+            extStatus.Text=selectedExternal and ("Gewählt: "..externalScripts[selectedExternal].name.." | Start auf eigene Verantwortung") or "Wähle einen Hub aus."
+        end
+        local extClose=ctx.button(externalWindow,"×",288,8,42,38,function()
+            if not externalBusy then setExternalOpen(false) end
+        end,pageConnections,C.card,C.red)
+        extClose.TextSize=20
+        for i,entry in ipairs(externalScripts) do
+            local index=i
+            extRows[i]=ctx.button(externalWindow,entry.name,14,82+(i-1)*48,316,42,function()
+                if externalBusy then return end
+                selectedExternal=index
+                updateExternalSelection()
+            end,pageConnections,C.card)
+        end
+        extStart=ctx.button(externalWindow,"Ausgewählten Hub starten",14,260,316,42,function()
+            if externalBusy or not selectedExternal or not alive or dead then return end
+            local entry=externalScripts[selectedExternal]
+            externalBusy=true
+            updateExternalSelection()
+            -- Pause this module before handing control to independently running third-party code.
+            if pickupEnabled then
+                pickupEnabled=false; pickupEpoch=pickupEpoch+1
+                pickupBtn.Text="PICKUP AURA: AUS"; pickupBtn.TextColor3=C.white
+                pickupStatus.Text="Für externen Hub pausiert"
+            end
+            if clickEnabled then setWaterClick(false,"Für externen Hub pausiert") end
+            task.spawn(function()
+                local ok,fn=pcall(function()
+                    local source=game:HttpGet(entry.url,true)
+                    assert(type(source)=="string" and #source>0,"Leere Antwort")
+                    local loaded,err=loadstring(source)
+                    assert(loaded,err)
+                    return loaded
+                end)
+                if not alive or dead then return end
+                externalBusy=false
+                if not ok then
+                    updateExternalSelection()
+                    extStatus.Text="Laden fehlgeschlagen. Log prüfen."
+                    warn("[Inxv] External "..entry.name..": "..tostring(fn))
+                    return
+                end
+                setExternalOpen(false)
+                if not minimized then toggleMin() end
+                print("[Inxv] User launched unverified external script: "..entry.name)
+                local ran,err=pcall(fn)
+                if not ran then warn("[Inxv] External "..entry.name..": "..tostring(err)) end
+            end)
+        end,pageConnections,C.purple,C.bg)
+        extStart.TextSize=13
+        -- All controls in the separate overlay must render above the main shell.
+        for _,o in ipairs(externalWindow:GetDescendants()) do
+            if o:IsA("GuiObject") then o.ZIndex=32 end
+        end
+        local scriptsBtn=ctx.button(body,"Scripts",8,215,100,46,function()
+            if externalBusy then return end
+            selectedExternal=nil
+            updateExternalSelection()
+            setExternalOpen(true)
+        end,pageConnections,C.purple,C.bg)
         layoutPage=function(wide,bw,bh)
             local sw=wide and math.floor(bw*0.50) or bw
             local pw=wide and bw-sw-10 or bw
@@ -1674,9 +1775,13 @@ local water={
             rect(pickupStatus,12,75,pw-24,20); pickupStatus.TextWrapped=false
             rect(clickBtn,12,99,pw-24,46)
             rect(clickStatus,12,146,pw-24,21)
-            local navW=(pw-8)/2
+            local navW=(pw-12)/3
             rect(diagBtn,px,bh-46,navW,46)
-            rect(libraryBtn,px+navW+8,bh-46,navW,46)
+            rect(libraryBtn,px+navW+6,bh-46,navW,46)
+            rect(scriptsBtn,px+2*(navW+6),bh-46,navW,46)
+            diagBtn.TextSize=10; libraryBtn.TextSize=11; scriptsBtn.TextSize=12
+            local view=viewport()
+            externalScale.Scale=math.clamp(math.min(1.08,(view.X-18)/344,(view.Y-18)/310),0.1,1.08)
         end
         fit()
         local previous,previousTime
@@ -2099,6 +2204,7 @@ local water={
         print("[Inxv] Drain Water module loaded | Pickup Aura + ServerClick + Treasure Diagnose Beta")
         return function()
             alive=false; diagEnabled=false; pickupEnabled=false; pickupEpoch=pickupEpoch+1
+            if externalShade.Parent then externalShade:Destroy() end
             clickEnabled=false; clickEpoch=clickEpoch+1; clickRemote=nil
             pcall(task.cancel,clickWorker)
             if heldPrompt then pcall(function() heldPrompt:InputHoldEnd() end); heldPrompt=nil end
@@ -2126,13 +2232,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 35 BETA   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 5 BETA   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 35 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 5 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
