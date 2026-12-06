@@ -1,4 +1,4 @@
--- Inxv Hub v7.2 | Mobile-first module launcher
+-- Inxv Hub v7.3 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 2   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 3   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -1738,11 +1738,13 @@ local water={
         end
         local clickWorker=task.spawn(function()
             local lastValue,lastGain,lastReport=nil,0,0
+            local reportCount=0
+            local clickHz=60
             local function valid(epoch)
                 return alive and not dead and clickEnabled and clickEpoch==epoch
             end
             while alive and not dead do
-                task.wait(0.125)
+                task.wait(clickEnabled and 1/clickHz or 0.15)
                 if not alive or dead then break end
                 if clickEnabled and not GS.MenuIsOpen and not UIS:GetFocusedTextBox() and player.Character then
                     local epoch=clickEpoch
@@ -1769,7 +1771,7 @@ local water={
                             if current and current>baseline then
                                 clickRemote=event
                                 clickCount=1
-                                lastValue=current; lastGain=os.clock(); lastReport=0
+                                lastValue=current; lastGain=os.clock(); lastReport=os.clock(); reportCount=clickCount
                                 clickStatus.Text="Wasser-Anstieg erkannt"
                                 print("[Inxv] Water ServerClick test: "..event:GetFullName())
                             else
@@ -1786,8 +1788,9 @@ local water={
                         clickRemote:FireServer()
                         clickCount=clickCount+1
                         if os.clock()-lastReport>=1 then
-                            clickStatus.Text=string.format("%d Events gesendet | aktiv",clickCount)
-                            lastReport=os.clock()
+                            local now=os.clock()
+                            clickStatus.Text=string.format("%.0f/s | %d gesendet",(clickCount-reportCount)/(now-lastReport),clickCount)
+                            reportCount=clickCount; lastReport=now
                         end
                     end)
                     if not ok and valid(epoch) then
@@ -1802,6 +1805,14 @@ local water={
         local function pickupName(n)
             n=normalizeStat(n)
             return pickupWords[n]==true
+        end
+        local function safePath(o)
+            local p=o
+            while p and p~=WS and p~=pg do
+                if forbiddenName(p.Name) then return false end
+                p=p.Parent
+            end
+            return true
         end
         local function treasureContext(o)
             local p=o
@@ -1862,21 +1873,66 @@ local water={
             return sent
         end
         local tracked={}
+        local lootModels={}
+        local trackedUI={}
+        local dirtyPickup=true
+        local function namedLoot(n)
+            n=normalizeStat(n)
+            for _,word in ipairs({"treasure","pickup","collectible","loot","drop","schatz","chest"}) do
+                if n:find(word,1,true) then return true end
+            end
+            return false
+        end
         local function track(o)
-            if o:IsA("ProximityPrompt") or o:IsA("ClickDetector") then tracked[o]=true end
+            if o:IsA("ProximityPrompt") or o:IsA("ClickDetector") then
+                tracked[o]=true; dirtyPickup=true
+            elseif (o:IsA("Model") or o:IsA("BasePart")) and namedLoot(o.Name) and safePath(o) then
+                lootModels[o]=true; dirtyPickup=true
+            end
+        end
+        local function trackUI(o)
+            if o:IsA("GuiButton") and not o:IsDescendantOf(gui) then trackedUI[o]=true end
         end
         for _,o in ipairs(WS:GetDescendants()) do track(o) end
+        for _,o in ipairs(pg:GetDescendants()) do trackUI(o) end
         bind(WS.DescendantAdded,track,pageConnections)
-        bind(WS.DescendantRemoving,function(o) tracked[o]=nil end,pageConnections)
+        bind(WS.DescendantRemoving,function(o) tracked[o]=nil; lootModels[o]=nil end,pageConnections)
+        bind(pg.DescendantAdded,trackUI,pageConnections)
+        bind(pg.DescendantRemoving,function(o) trackedUI[o]=nil end,pageConnections)
         local heldPrompt=nil
         local lastAttempt=setmetatable({},{__mode="k"})
         local pickupRadius=500
+        -- Executor support is optional; normal game interactions remain the fallback.
+        local directClick=type(fireclickdetector)=="function" and fireclickdetector or nil
+        local directPrompt=type(fireproximityprompt)=="function" and fireproximityprompt or nil
+        print("[Inxv] Pickup direct interaction: ClickDetector="..tostring(directClick~=nil).." | Prompt="..tostring(directPrompt~=nil))
+        local function logLootModels(root)
+            local hits={}
+            for o in pairs(lootModels) do
+                if o:IsDescendantOf(WS) and safePath(o) then
+                    local p=o:IsA("BasePart") and o.Position or o:GetPivot().Position
+                    local d=(p-root.Position).Magnitude
+                    if d<=pickupRadius then hits[#hits+1]={o=o,d=d} end
+                end
+            end
+            table.sort(hits,function(a,b) return a.d<b.d end)
+            for i=1,math.min(5,#hits) do
+                local q=hits[i]
+                local interaction=q.o:FindFirstChildWhichIsA("ClickDetector",true) or q.o:FindFirstChildWhichIsA("ProximityPrompt",true)
+                print(string.format("[Inxv] Loot model: %s | %.1f Studs | %s",q.o:GetFullName(),q.d,interaction and interaction.ClassName or "keine Standard-Interaktion"))
+            end
+            return #hits
+        end
         local pickupWorker=task.spawn(function()
             local nextLog=0
+            local nextScan=0
+            local nextUI=0
             while alive and not dead do
-                task.wait(0.25)
+                task.wait(pickupEnabled and 0.05 or 0.15)
                 if not alive or dead then break end
                 if pickupEnabled and not GS.MenuIsOpen and not UIS:GetFocusedTextBox() then
+                    if not dirtyPickup and os.clock()<nextScan then continue end
+                    dirtyPickup=false; nextScan=os.clock()+0.05
                     local epoch=pickupEpoch
                     local ok,err=pcall(function()
                         local c=player.Character
@@ -1891,9 +1947,9 @@ local water={
                                 if at then
                                     local d=(at-r.Position).Magnitude
                                     if d<=pickupRadius then nearby=nearby+1 end
-                                    local allowed=treasureContext(o)
+                                    local allowed=treasureContext(o) and safePath(o)
                                     if o:IsA("ProximityPrompt") then
-                                        allowed=o.Enabled and not forbiddenName(o.ActionText) and not forbiddenName(o.ObjectText) and (pickupName(o.ActionText) or (allowed and pickupName(o.Name)))
+                                        allowed=safePath(o) and o.Enabled and not forbiddenName(o.ActionText) and not forbiddenName(o.ObjectText) and (pickupName(o.ActionText) or (allowed and pickupName(o.Name)))
                                     end
                                     if allowed and d<=pickupRadius then
                                         candidates=candidates+1
@@ -1902,12 +1958,15 @@ local water={
                                         -- Attempt ordinary collection even beyond the old script radius.
                                         -- Do not modify the experience's activation properties or assume success.
                                         local eligible=o:IsA("ProximityPrompt") and o.HoldDuration<=2
-                                        if o:IsA("ClickDetector") and minimized then
-                                            local screen,onScreen=cam:WorldToScreenPoint(at)
-                                            eligible=onScreen and screen.Z>0
+                                        if o:IsA("ClickDetector") then
+                                            if directClick then eligible=true
+                                            elseif minimized then
+                                                local screen,onScreen=cam:WorldToScreenPoint(at)
+                                                eligible=onScreen and screen.Z>0
+                                            end
                                         end
                                         local priority=d+(native and 0 or pickupRadius)
-                                        local retry=native and 1.25 or 5
+                                        local retry=native and 0.5 or 2
                                         if eligible and priority<best and os.clock()-(lastAttempt[o] or -math.huge)>=retry then chosen,best,part,pos=o,priority,owner,at end
                                     end
                                 end
@@ -1917,12 +1976,18 @@ local water={
                         if chosen then
                             lastAttempt[chosen]=os.clock()
                             if chosen:IsA("ProximityPrompt") and chosen.HoldDuration<=2 then
-                                heldPrompt=chosen
-                                chosen:InputHoldBegin()
-                                task.wait(math.max(0.1,chosen.HoldDuration+0.08))
-                                chosen:InputHoldEnd()
-                                heldPrompt=nil
-                                sent=true
+                                if directPrompt and chosen.HoldDuration==0 then
+                                    sent=pcall(directPrompt,chosen)
+                                else
+                                    heldPrompt=chosen
+                                    chosen:InputHoldBegin()
+                                    task.wait(math.max(0.05,chosen.HoldDuration+0.04))
+                                    chosen:InputHoldEnd()
+                                    heldPrompt=nil
+                                    sent=true
+                                end
+                            elseif chosen:IsA("ClickDetector") and directClick then
+                                sent=pcall(directClick,chosen)
                             elseif chosen:IsA("ClickDetector") and minimized then
                                 local point,onScreen=cam:WorldToScreenPoint(pos)
                                 if onScreen and point.Z>0 then
@@ -1935,9 +2000,11 @@ local water={
                                     end
                                 end
                             end
-                        elseif minimized then
-                            for _,o in ipairs(pg:GetDescendants()) do
-                                if o:IsA("GuiButton") and not o:IsDescendantOf(gui) and o.Active and visibleUI(o) and treasureContext(o) and (pickupName(o.Name) or (o:IsA("TextButton") and pickupName(o.Text))) and os.clock()-(lastAttempt[o] or -math.huge)>=1.25 then
+                        end
+                        if not sent and minimized and os.clock()>=nextUI then
+                            nextUI=os.clock()+0.15
+                            for o in pairs(trackedUI) do
+                                if o:IsDescendantOf(pg) and not o:IsDescendantOf(gui) and o.Active and visibleUI(o) and treasureContext(o) and (pickupName(o.Name) or (o:IsA("TextButton") and pickupName(o.Text))) and os.clock()-(lastAttempt[o] or -math.huge)>=0.5 then
                                     lastAttempt[o]=os.clock()
                                     local p=o.AbsolutePosition+o.AbsoluteSize/2
                                     sent=safeTap(p,o)
@@ -1950,7 +2017,9 @@ local water={
                         pickupStatus.Text=string.format("500 Studs | %d Objekte | %d Versuche",candidates,pickupCount)
                         if os.clock()>=nextLog then
                             print(string.format("[Inxv] Pickup Aura: %d Interaktionen in %d Studs | %d passend | %d in Spielreichweite | %d Versuche (nicht bestaetigte Abholungen)",nearby,pickupRadius,candidates,inNativeRange,pickupCount))
-                            nextLog=os.clock()+4
+                            local models=logLootModels(r)
+                            print("[Inxv] Loot models within radius: "..models)
+                            nextLog=os.clock()+3
                         end
                     end)
                     if not ok then
@@ -1993,13 +2062,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 2   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 3   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 2   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 3   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
