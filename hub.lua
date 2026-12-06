@@ -1,4 +1,4 @@
--- Inxv Hub v7.0 | Mobile-first module launcher
+-- Inxv Hub v7.1 | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 0   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 1   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -1747,6 +1747,7 @@ local water={
         bind(WS.DescendantRemoving,function(o) tracked[o]=nil end,pageConnections)
         local heldPrompt=nil
         local lastAttempt=setmetatable({},{__mode="k"})
+        local pickupRadius=500
         local pickupWorker=task.spawn(function()
             local nextLog=0
             while alive and not dead do
@@ -1760,20 +1761,31 @@ local water={
                         local cam=WS.CurrentCamera
                         if not r or not cam then return end
                         local chosen,best,part,pos=nil,math.huge,nil,nil
-                        local candidates,nearby=0,0
+                        local candidates,nearby,inNativeRange=0,0,0
                         for o in pairs(tracked) do
                             if o:IsDescendantOf(WS) then
                                 local at,owner=positionOf(o)
                                 if at then
                                     local d=(at-r.Position).Magnitude
-                                    if d<=60 then nearby=nearby+1 end
+                                    if d<=pickupRadius then nearby=nearby+1 end
                                     local allowed=treasureContext(o)
                                     if o:IsA("ProximityPrompt") then
                                         allowed=o.Enabled and not forbiddenName(o.ActionText) and not forbiddenName(o.ObjectText) and (pickupName(o.ActionText) or (allowed and pickupName(o.Name)))
                                     end
-                                    if allowed and d<=math.min(60,o.MaxActivationDistance) then
+                                    if allowed and d<=pickupRadius then
                                         candidates=candidates+1
-                                        if d<best and os.clock()-(lastAttempt[o] or -math.huge)>=1.25 then chosen,best,part,pos=o,d,owner,at end
+                                        local native=d<=o.MaxActivationDistance
+                                        if native then inNativeRange=inNativeRange+1 end
+                                        -- Attempt ordinary collection even beyond the old script radius.
+                                        -- Do not modify the experience's activation properties or assume success.
+                                        local eligible=o:IsA("ProximityPrompt") and o.HoldDuration<=2
+                                        if o:IsA("ClickDetector") and minimized then
+                                            local screen,onScreen=cam:WorldToScreenPoint(at)
+                                            eligible=onScreen and screen.Z>0
+                                        end
+                                        local priority=d+(native and 0 or pickupRadius)
+                                        local retry=native and 1.25 or 5
+                                        if eligible and priority<best and os.clock()-(lastAttempt[o] or -math.huge)>=retry then chosen,best,part,pos=o,priority,owner,at end
                                     end
                                 end
                             end
@@ -1812,9 +1824,9 @@ local water={
                         end
                         if not alive or dead or epoch~=pickupEpoch then return end
                         if sent then pickupCount=pickupCount+1 end
-                        pickupStatus.Text=string.format("Pickup: %d Versuche | %d passende Objekte",pickupCount,candidates)
+                        pickupStatus.Text=string.format("500 Studs | %d Objekte | %d Versuche",candidates,pickupCount)
                         if os.clock()>=nextLog then
-                            print(string.format("[Inxv] Pickup Aura: %d Interaktionen in 60 Studs | %d passend | %d Versuche",nearby,candidates,pickupCount))
+                            print(string.format("[Inxv] Pickup Aura: %d Interaktionen in %d Studs | %d passend | %d in Spielreichweite | %d Versuche (nicht bestaetigte Abholungen)",nearby,pickupRadius,candidates,inNativeRange,pickupCount))
                             nextLog=os.clock()+4
                         end
                     end)
@@ -1856,13 +1868,13 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 0   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 1   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 0   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 1   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
