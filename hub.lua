@@ -1,4 +1,4 @@
--- Inxv Hub v7.5 Beta | Mobile-first module launcher
+-- Inxv Hub v7.6 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2213,6 +2213,104 @@ local water={
     end
 }
 table.insert(modules,water)
+local zombie={
+    id="anime-zombie-arena",title="Anime Zombie Arena",description="Externe Hubs / Survival",icon="Z",
+    places={[71325865470589]=true},universe=10761799890,
+    build=function(ctx)
+        local body=ctx.body
+        local alive=true
+        local busy=false
+        local selected=nil
+        local entries={
+            {name="Nevalium Hub",key="Laut Anbieter: ohne Key",hint="Auto Farm / Auto Skill / Auto Start",url=function() return "https://nevalium.discxnnect.workers.dev/?p="..tostring(game.PlaceId) end},
+            {name="Ouroboros Hub",key="Key-System",hint="Auto Farm / Auto Summon / Auto Skills",url=function() return "https://flowauth.net/v1/ui/2e31bcde4daddac08f93224fc3e13f97.lua" end}
+        }
+        local panel=section(body)
+        local heading=label(panel,"EXTERNE SCRIPTS",12,4,270,24,13,C.purple,Enum.Font.GothamBold)
+        local warning=label(panel,"Ungeprüfter Fremdcode. Nutzung auf eigene Verantwortung.",12,27,270,32,11,C.muted)
+        warning.TextWrapped=true
+        local status=label(panel,"Wähle einen Hub aus.",12,0,270,28,11,C.cyan)
+        status.TextWrapped=true
+        local cards={}
+        local start
+        local function refresh()
+            for i,q in ipairs(cards) do
+                q.pick.Text=selected==i and "✓ Gewählt" or "Auswählen"
+                q.pick.TextColor3=selected==i and C.cyan or C.white
+            end
+            start.Text=busy and "Wird geladen ..." or "Ausgewählten Hub starten"
+            status.Text=selected and ("Gewählt: "..entries[selected].name.." | Start bestätigen") or "Wähle einen Hub aus."
+        end
+        for i,entry in ipairs(entries) do
+            local index=i
+            local card=section(panel)
+            local name=label(card,entry.name,10,4,180,22,16,C.white,Enum.Font.GothamBold)
+            local key=label(card,entry.key,10,28,180,18,11,i==1 and C.green or C.muted,Enum.Font.GothamMedium)
+            local hint=label(card,entry.hint,10,47,180,25,11,C.muted)
+            hint.TextWrapped=true
+            local pick=ctx.button(card,"Auswählen",0,0,110,44,function()
+                if not busy and alive then selected=index; refresh() end
+            end,pageConnections,C.card)
+            cards[i]={card=card,name=name,key=key,hint=hint,pick=pick}
+        end
+        start=ctx.button(panel,"Ausgewählten Hub starten",0,0,220,46,function()
+            if busy or not selected or not alive or dead then return end
+            if game.GameId~=10761799890 and game.PlaceId~=71325865470589 then
+                status.Text="Falsches Spiel."; return
+            end
+            local entry=entries[selected]
+            busy=true; refresh()
+            task.spawn(function()
+                local ok,fn=pcall(function()
+                    local source=game:HttpGet(entry.url(),true)
+                    assert(type(source)=="string" and #source>0,"Leere Antwort")
+                    local loaded,err=loadstring(source)
+                    assert(loaded,err)
+                    return loaded
+                end)
+                if not alive or dead then return end
+                busy=false
+                if not ok then
+                    refresh(); status.Text="Laden fehlgeschlagen. Log prüfen."
+                    warn("[Inxv] External "..entry.name..": "..tostring(fn)); return
+                end
+                refresh()
+                if not minimized then toggleMin() end
+                print("[Inxv] User launched unverified external script: "..entry.name)
+                local ran,err=pcall(fn)
+                if not ran then
+                    warn("[Inxv] External "..entry.name..": "..tostring(err))
+                    if alive and not dead then status.Text="Start fehlgeschlagen. Log prüfen." end
+                end
+            end)
+        end,pageConnections,C.purple,C.bg)
+        local back=ctx.button(body,"Bibliothek",0,0,110,46,function()
+            renderHub()
+        end,pageConnections,C.card)
+        layoutPage=function(wide,w,h)
+            rect(panel,0,0,w,h)
+            rect(heading,12,4,w-24,22)
+            rect(warning,12,26,w-24,wide and 24 or 32)
+            local cw=wide and (w-34)/2 or w-24
+            local ch=wide and 110 or 130
+            for i,q in ipairs(cards) do
+                local x=wide and 12+(i-1)*(cw+10) or 12
+                local y=wide and 54 or 66+(i-1)*(ch+8)
+                rect(q.card,x,y,cw,ch)
+                rect(q.name,10,4,cw-20,22); rect(q.key,10,27,cw-20,18)
+                rect(q.hint,10,46,cw-20,wide and 20 or 28)
+                rect(q.pick,10,ch-42,cw-20,36)
+            end
+            rect(status,12,h-55,w-24,18)
+            local backW=wide and 112 or 95
+            rect(start,12,h-37,w-30-backW,34)
+            rect(back,w-12-backW,h-37,backW,34)
+        end
+        fit()
+        return function() alive=false end
+    end
+}
+table.insert(modules,zombie)
 local function swap(which,build)
     transition=transition+1; local id=transition
     tw(body,0.16,{GroupTransparency=1})
@@ -2232,13 +2330,15 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        title.Text=m.id=="drain-water" and "Water" or "Titan Evolution"; subtitle.Text="V 7 . 5 BETA   /   "..(m.id=="drain-water" and "WATER" or "TITAN")
+        local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena"}
+        local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE"}
+        title.Text=names[m.id] or m.title; subtitle.Text="V 7 . 6 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 5 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 6 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
