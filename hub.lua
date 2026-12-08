@@ -1,4 +1,4 @@
--- Inxv Hub v8.0 Beta | Mobile-first module launcher
+-- Inxv Hub v8.1 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 8 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 8 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2367,23 +2367,48 @@ local horse={
             local object,property=speedTarget()
             if speedRecord and (speedRecord.object~=object or speedRecord.property~=property) then restoreSpeed() end
             if not object then
-                movementStatus.Text="Speed: eigener Pferdecontroller nicht unterstützt."
+                movementStatus.Text="Speed an | warte auf unterstützten Controller."
                 return
             end
-            local original=speedRecord and speedRecord.original or object[property]
-            local target=tripleSpeed and original*3 or speedValue
-            if speedRecord and not force and math.abs(object[property]-target)<0.001 then return end
-            if type(target)~="number" or target~=target or target<=0 or target==math.huge then
+            local current=object[property]
+            if type(current)~="number" or current~=current or current==math.huge then
                 movementStatus.Text="Speed: Ausgangswert ungültig."
                 return
             end
-            local ok=pcall(function() object[property]=target end)
-            if ok then
-                speedRecord={object=object,property=property,original=original,applied=target}
-                movementStatus.Text=(tripleSpeed and "x3 | " or "")..(property=="MaxSpeed" and "Pferd" or "Laufen")..": "..string.format("%.1f",target)
-            else
-                movementStatus.Text="Speed konnte nicht gesetzt werden."
+            local rec=speedRecord
+            if rec and rec.suspended and not force then return end
+            if rec and not force and math.abs(current-rec.applied)>0.01 then
+                rec.suspended=true
+                movementStatus.Text="Speed an | Spiel hat Tempo zurückgesetzt."
+                warn("[Inxv] Horse speed reset detected; no further writes for this controller.")
+                return
             end
+            if not rec or force then
+                local original=rec and not rec.suspended and rec.original or current
+                local target=tripleSpeed and original*3 or speedValue
+                if type(target)~="number" or target~=target or target<=0 or target==math.huge then
+                    movementStatus.Text="Speed: Ausgangswert ungültig."
+                    return
+                end
+                rec={object=object,property=property,original=original,applied=current,
+                    target=target,step=0,from=current,nextStep=os.clock(),suspended=false}
+                speedRecord=rec
+            end
+            if rec.step>=6 or os.clock()<rec.nextStep then return end
+            local nextStep=rec.step+1
+            local nextValue=rec.from+(rec.target-rec.from)*(nextStep/6)
+            local ok=pcall(function() object[property]=nextValue end)
+            if not ok then
+                rec.suspended=true
+                movementStatus.Text="Speed an | Änderung nicht verfügbar."
+                return
+            end
+            rec.applied=nextValue
+            rec.step=nextStep
+            rec.nextStep=os.clock()+0.30
+            movementStatus.Text=(tripleSpeed and "x3 | " or "")..
+                (property=="MaxSpeed" and "Pferd" or "Laufen")..": "..
+                string.format("%.1f",nextValue)..(nextStep<6 and " / Aufbau" or "")
         end
         local function setSpeed(v,triple)
             speedEnabled=v
@@ -2552,7 +2577,7 @@ local horse={
         local speedWorker=task.spawn(function()
             local lastError=-math.huge
             while alive and not dead do
-                task.wait(speedEnabled and 0.1 or 0.35)
+                task.wait(speedEnabled and 0.15 or 0.35)
                 if not alive or dead then break end
                 if speedEnabled then
                     local ok,err=pcall(applySpeed,false)
@@ -2595,13 +2620,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 0 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 1 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 8 . 0 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 8 . 1 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
