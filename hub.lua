@@ -1,4 +1,4 @@
--- Inxv Hub v7.8 Beta | Mobile-first module launcher
+-- Inxv Hub v7.9 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 9 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2323,6 +2323,7 @@ local horse={
         local savedStart=nil
         local speedValue=32
         local speedEnabled=false
+        local tripleSpeed=false
         local speedRecord=nil
         local function character()
             local c=player.Character
@@ -2360,7 +2361,7 @@ local horse={
         movementStatus.TextWrapped=true
         local speedLabel=label(own,"Speed: 32",12,0,270,26,18,C.white,Enum.Font.GothamBold)
         speedLabel.TextXAlignment=Enum.TextXAlignment.Center
-        local speedBtn
+        local speedBtn,tripleBtn
         local function applySpeed(force)
             if not speedEnabled then return end
             local object,property=speedTarget()
@@ -2371,24 +2372,33 @@ local horse={
             end
             if speedRecord and not force then return end
             local original=speedRecord and speedRecord.original or object[property]
-            local ok=pcall(function() object[property]=speedValue end)
+            local target=tripleSpeed and original*3 or speedValue
+            if type(target)~="number" or target~=target or target<=0 or target==math.huge then
+                movementStatus.Text="Speed: Ausgangswert ungültig."
+                return
+            end
+            local ok=pcall(function() object[property]=target end)
             if ok then
-                speedRecord={object=object,property=property,original=original,applied=speedValue}
-                movementStatus.Text=(property=="MaxSpeed" and "VehicleSeat" or "Laufgeschwindigkeit")..": "..speedValue
+                speedRecord={object=object,property=property,original=original,applied=target}
+                movementStatus.Text=(tripleSpeed and "x3 | " or "")..(property=="MaxSpeed" and "Pferd" or "Laufen")..": "..string.format("%.1f",target)
             else
                 movementStatus.Text="Speed konnte nicht gesetzt werden."
             end
         end
-        local function setSpeed(v)
+        local function setSpeed(v,triple)
             speedEnabled=v
+            tripleSpeed=v and triple==true
             if v then applySpeed(true) else restoreSpeed(); movementStatus.Text="Normale Geschwindigkeit wiederhergestellt." end
-            speedBtn.Text=v and "SPEED: AN" or "SPEED: AUS"
-            speedBtn.TextColor3=v and C.green or C.white
+            local manual=v and not tripleSpeed
+            speedBtn.Text=manual and "SPEED: AN" or "SPEED: AUS"
+            speedBtn.TextColor3=manual and C.green or C.white
+            tripleBtn.Text=tripleSpeed and "SPEED x3: AN" or "SPEED x3: AUS"
+            tripleBtn.TextColor3=tripleSpeed and C.green or C.white
         end
         local function adjustSpeed(delta)
             speedValue=math.clamp(speedValue+delta,16,100)
             speedLabel.Text="Speed: "..speedValue
-            if speedEnabled then applySpeed(true) end
+            if speedEnabled and not tripleSpeed then applySpeed(true) end
         end
         local saveBtn=ctx.button(own,"Startpunkt speichern",0,0,100,44,function()
             local c,h=character()
@@ -2415,7 +2425,12 @@ local horse={
         end,pageConnections,C.purple,C.bg)
         local minus=ctx.button(own,"− 5",0,0,60,44,function() adjustSpeed(-5) end,pageConnections,C.card)
         local plus=ctx.button(own,"+ 5",0,0,60,44,function() adjustSpeed(5) end,pageConnections,C.card)
-        speedBtn=ctx.button(own,"SPEED: AUS",0,0,120,44,function() setSpeed(not speedEnabled) end,pageConnections,C.card)
+        speedBtn=ctx.button(own,"SPEED: AUS",0,0,120,44,function()
+            setSpeed(not (speedEnabled and not tripleSpeed),false)
+        end,pageConnections,C.card)
+        tripleBtn=ctx.button(own,"SPEED x3: AUS",0,0,120,44,function()
+            setSpeed(not (speedEnabled and tripleSpeed),true)
+        end,pageConnections,C.card)
         local resetBtn=ctx.button(own,"Speed Reset",0,0,100,44,function()
             setSpeed(false); speedValue=32; speedLabel.Text="Speed: 32"
         end,pageConnections,C.card)
@@ -2508,7 +2523,8 @@ local horse={
             rect(minus,x2,y2,60,44); rect(plus,x2+cw-60,y2,60,44)
             rect(speedLabel,x2+64,y2,cw-128,44)
             rect(speedBtn,x2,y2+50,half,44); rect(resetBtn,x2+half+gap,y2+50,half,44)
-            rect(movementStatus,12,wide and 130 or 265,w-24,28)
+            rect(tripleBtn,12,105,cw,44)
+            rect(movementStatus,wide and x2 or 12,wide and 130 or 265,wide and cw or w-24,28)
             local nav=(w-32)/2
             rect(scriptsBtn,12,h-49,nav,44); rect(homeBtn,20+nav,h-49,nav,44)
             rect(panel,0,0,w,h)
@@ -2545,7 +2561,7 @@ local horse={
             end
         end)
         return function()
-            alive=false; speedEnabled=false
+            alive=false; speedEnabled=false; tripleSpeed=false
             restoreSpeed()
             pcall(task.cancel,speedWorker)
         end
@@ -2573,13 +2589,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 7 . 8 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 7 . 9 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 8 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 9 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
