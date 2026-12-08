@@ -1,4 +1,4 @@
--- Inxv Hub v7.7 Beta | Mobile-first module launcher
+-- Inxv Hub v7.8 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 7 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 7 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2312,18 +2312,127 @@ local zombie={
 }
 table.insert(modules,zombie)
 local horse={
-    id="steal-wild-horse",title="Steal a Wild Horse",description="Pferde / Externe Hubs",icon="H",
+    id="steal-wild-horse",title="Steal a Wild Horse",description="Startpunkt / Speed / Scripts",icon="H",
     places={[108882317917336]=true},universe=10768532216,
     build=function(ctx)
         local body=ctx.body
         local alive=true
         local busy=false
         local selected=nil
+        local ownPage=true
+        local savedStart=nil
+        local speedValue=32
+        local speedEnabled=false
+        local speedRecord=nil
+        local function character()
+            local c=player.Character
+            local h=c and c:FindFirstChildOfClass("Humanoid")
+            local r=c and c:FindFirstChild("HumanoidRootPart")
+            if c and h and h.Health>0 and r and r:IsA("BasePart") then return c,h,r end
+        end
+        local initial=character()
+        if initial then savedStart=initial:GetPivot() end
+        local function restoreSpeed()
+            if speedRecord then
+                local rec=speedRecord
+                speedRecord=nil
+                pcall(function()
+                    if rec.object.Parent and rec.object[rec.property]==rec.applied then
+                        rec.object[rec.property]=rec.original
+                    end
+                end)
+            end
+        end
+        local function speedTarget()
+            local c,h=character()
+            if not c then return nil end
+            local seat=h.SeatPart
+            if seat then
+                if seat:IsA("VehicleSeat") and seat.Occupant==h then return seat,"MaxSpeed" end
+                return nil
+            end
+            return h,"WalkSpeed"
+        end
+        local own=section(body)
+        local ownTitle=label(own,"INXV / MOVEMENT",12,4,270,24,13,C.cyan,Enum.Font.GothamBold)
+        local pointStatus=label(own,savedStart and "Startpunkt gespeichert (Öffnungsposition)" or "Noch kein Startpunkt gespeichert",12,30,270,20,11,C.muted)
+        local movementStatus=label(own,"Bereit",12,0,270,24,11,C.cyan)
+        movementStatus.TextWrapped=true
+        local speedLabel=label(own,"Speed: 32",12,0,270,26,18,C.white,Enum.Font.GothamBold)
+        speedLabel.TextXAlignment=Enum.TextXAlignment.Center
+        local speedBtn
+        local function applySpeed(force)
+            if not speedEnabled then return end
+            local object,property=speedTarget()
+            if speedRecord and (speedRecord.object~=object or speedRecord.property~=property) then restoreSpeed() end
+            if not object then
+                movementStatus.Text="Speed: eigener Pferdecontroller nicht unterstützt."
+                return
+            end
+            if speedRecord and not force then return end
+            local original=speedRecord and speedRecord.original or object[property]
+            local ok=pcall(function() object[property]=speedValue end)
+            if ok then
+                speedRecord={object=object,property=property,original=original,applied=speedValue}
+                movementStatus.Text=(property=="MaxSpeed" and "VehicleSeat" or "Laufgeschwindigkeit")..": "..speedValue
+            else
+                movementStatus.Text="Speed konnte nicht gesetzt werden."
+            end
+        end
+        local function setSpeed(v)
+            speedEnabled=v
+            if v then applySpeed(true) else restoreSpeed(); movementStatus.Text="Normale Geschwindigkeit wiederhergestellt." end
+            speedBtn.Text=v and "SPEED: AN" or "SPEED: AUS"
+            speedBtn.TextColor3=v and C.green or C.white
+        end
+        local function adjustSpeed(delta)
+            speedValue=math.clamp(speedValue+delta,16,100)
+            speedLabel.Text="Speed: "..speedValue
+            if speedEnabled then applySpeed(true) end
+        end
+        local saveBtn=ctx.button(own,"Startpunkt speichern",0,0,100,44,function()
+            local c,h=character()
+            if not c then movementStatus.Text="Charakter nicht verfügbar."; return end
+            if h.SeatPart then movementStatus.Text="Zum Speichern bitte absteigen."; return end
+            savedStart=c:GetPivot()
+            pointStatus.Text="Startpunkt gespeichert"
+            movementStatus.Text="Position erfolgreich gespeichert."
+        end,pageConnections,C.card)
+        local tpBtn=ctx.button(own,"TP zum Start",0,0,100,44,function()
+            if not savedStart then movementStatus.Text="Zuerst Startpunkt speichern."; return end
+            local c,h=character()
+            if not c then movementStatus.Text="Charakter nicht verfügbar."; return end
+            if h.SeatPart then movementStatus.Text="Zum Teleport bitte absteigen."; return end
+            local destination=savedStart
+            local ok=pcall(function() c:PivotTo(destination) end)
+            if not ok then movementStatus.Text="Teleport fehlgeschlagen."; return end
+            movementStatus.Text="Teleport angefragt ..."
+            task.delay(0.7,function()
+                if not alive or dead or player.Character~=c then return end
+                local d=(c:GetPivot().Position-destination.Position).Magnitude
+                movementStatus.Text=d<=8 and "Am Startpunkt angekommen." or "Position nicht bestätigt."
+            end)
+        end,pageConnections,C.purple,C.bg)
+        local minus=ctx.button(own,"− 5",0,0,60,44,function() adjustSpeed(-5) end,pageConnections,C.card)
+        local plus=ctx.button(own,"+ 5",0,0,60,44,function() adjustSpeed(5) end,pageConnections,C.card)
+        speedBtn=ctx.button(own,"SPEED: AUS",0,0,120,44,function() setSpeed(not speedEnabled) end,pageConnections,C.card)
+        local resetBtn=ctx.button(own,"Speed Reset",0,0,100,44,function()
+            setSpeed(false); speedValue=32; speedLabel.Text="Speed: 32"
+        end,pageConnections,C.card)
+        local showExternal
+        local scriptsBtn=ctx.button(own,"Externe Scripts",0,0,120,44,function() showExternal(true) end,pageConnections,C.card)
+        local homeBtn=ctx.button(own,"Bibliothek",0,0,100,44,function() renderHub() end,pageConnections,C.card)
         local entries={
             {name="Yuri Hub",key="Key-System",hint="Auto Lasso / Auto Ride / Auto Cash",url=function() return "https://raw.githubusercontent.com/iLove-yuri/leeeeesbian/refs/heads/main/homumado.lua" end},
             {name="Plak Hub",key="Key-System",hint="Auto Farm / Auto Catch / Auto Train",url=function() return "https://raw.githubusercontent.com/Nanana291/Plak/refs/heads/main/Loady.lua" end}
         }
         local panel=section(body)
+        panel.Visible=false
+        showExternal=function(v)
+            ownPage=not v
+            own.Visible=ownPage
+            panel.Visible=v
+        end
         local heading=label(panel,"EXTERNE SCRIPTS",12,4,270,24,13,C.purple,Enum.Font.GothamBold)
         local warning=label(panel,"Ungeprüfter Fremdcode. Nutzung auf eigene Verantwortung.",12,27,270,32,11,C.muted)
         warning.TextWrapped=true
@@ -2357,6 +2466,7 @@ local horse={
                 status.Text="Falsches Spiel."; return
             end
             local entry=entries[selected]
+            if speedEnabled then setSpeed(false) end
             busy=true; refresh()
             task.spawn(function()
                 local ok,fn=pcall(function()
@@ -2382,10 +2492,25 @@ local horse={
                 end
             end)
         end,pageConnections,C.purple,C.bg)
-        local back=ctx.button(body,"Bibliothek",0,0,110,46,function()
-            renderHub()
+        local back=ctx.button(panel,"Eigene Tools",0,0,110,46,function()
+            showExternal(false)
         end,pageConnections,C.card)
         layoutPage=function(wide,w,h)
+            rect(own,0,0,w,h)
+            local gap=8
+            local cw=wide and (w-34)/2 or w-24
+            local x2=wide and 22+cw or 12
+            local y2=wide and 30 or 158
+            rect(ownTitle,12,4,w-24,24)
+            rect(pointStatus,12,29,cw,22)
+            local half=(cw-gap)/2
+            rect(saveBtn,12,55,half,44); rect(tpBtn,12+half+gap,55,half,44)
+            rect(minus,x2,y2,60,44); rect(plus,x2+cw-60,y2,60,44)
+            rect(speedLabel,x2+64,y2,cw-128,44)
+            rect(speedBtn,x2,y2+50,half,44); rect(resetBtn,x2+half+gap,y2+50,half,44)
+            rect(movementStatus,12,wide and 130 or 265,w-24,28)
+            local nav=(w-32)/2
+            rect(scriptsBtn,12,h-49,nav,44); rect(homeBtn,20+nav,h-49,nav,44)
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-24,22)
             rect(warning,12,26,w-24,wide and 24 or 32)
@@ -2405,7 +2530,25 @@ local horse={
             rect(back,w-12-backW,h-37,backW,34)
         end
         fit()
-        return function() alive=false end
+        local speedWorker=task.spawn(function()
+            while alive and not dead do
+                task.wait(0.35)
+                if not alive or dead then break end
+                if speedEnabled then
+                    local ok,err=pcall(applySpeed,false)
+                    if not ok then
+                        setSpeed(false)
+                        movementStatus.Text="Speed-Fehler. Log prüfen."
+                        warn("[Inxv] Horse speed: "..tostring(err))
+                    end
+                end
+            end
+        end)
+        return function()
+            alive=false; speedEnabled=false
+            restoreSpeed()
+            pcall(task.cancel,speedWorker)
+        end
     end
 }
 table.insert(modules,horse)
@@ -2430,13 +2573,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 7 . 7 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 7 . 8 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 7 . 7 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 7 . 8 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
