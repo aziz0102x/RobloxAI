@@ -1,4 +1,4 @@
--- Inxv Hub v8.1 Beta | Mobile-first module launcher
+-- Inxv Hub v8.2 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 8 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 8 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2312,7 +2312,7 @@ local zombie={
 }
 table.insert(modules,zombie)
 local horse={
-    id="steal-wild-horse",title="Steal a Wild Horse",description="Startpunkt / Speed / Scripts",icon="H",
+    id="steal-wild-horse",title="Steal a Wild Horse",description="Startpunkt / Speed / Fly",icon="H",
     places={[108882317917336]=true},universe=10768532216,
     build=function(ctx)
         local body=ctx.body
@@ -2362,6 +2362,7 @@ local horse={
         local speedLabel=label(own,"Speed: 32",12,0,270,26,18,C.white,Enum.Font.GothamBold)
         speedLabel.TextXAlignment=Enum.TextXAlignment.Center
         local speedBtn,tripleBtn
+        local flying=false
         local function applySpeed(force)
             if not speedEnabled then return end
             local object,property=speedTarget()
@@ -2411,6 +2412,7 @@ local horse={
                 string.format("%.1f",nextValue)..(nextStep<6 and " / Aufbau" or "")
         end
         local function setSpeed(v,triple)
+            if v and flying then movementStatus.Text="Fly zuerst ausschalten."; return end
             speedEnabled=v
             tripleSpeed=v and triple==true
             if v then applySpeed(true) else restoreSpeed(); movementStatus.Text="Normale Geschwindigkeit wiederhergestellt." end
@@ -2434,6 +2436,7 @@ local horse={
             movementStatus.Text="Position erfolgreich gespeichert."
         end,pageConnections,C.card)
         local tpBtn=ctx.button(own,"TP zum Start",0,0,100,44,function()
+            if flying then movementStatus.Text="Fly zuerst ausschalten."; return end
             if not savedStart then movementStatus.Text="Zuerst Startpunkt speichern."; return end
             local c,h=character()
             if not c then movementStatus.Text="Charakter nicht verfügbar."; return end
@@ -2459,6 +2462,184 @@ local horse={
         local resetBtn=ctx.button(own,"Speed Reset",0,0,100,44,function()
             setSpeed(false); speedValue=32; speedLabel.Text="Speed: 32"
         end,pageConnections,C.card)
+        -- Independent screen controls, visible even when the main window is minimized.
+        local flySpeed=50
+        local noclip=true
+        local flight=nil
+        local controls=nil
+        local upHeld,downHeld=nil,nil
+        local RS=game:GetService("RunService")
+        task.spawn(function()
+            local ps=player:FindFirstChild("PlayerScripts")
+            local pm=ps and ps:FindFirstChild("PlayerModule")
+            if pm then
+                local ok,result=pcall(function() return require(pm):GetControls() end)
+                if ok and alive then controls=result end
+            end
+        end)
+        local flyHUD=make("Frame",safe,{
+            Name="FlyControls",AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-10,0.43,0),
+            Size=UDim2.fromOffset(126,46),BackgroundTransparency=1,BorderSizePixel=0,ZIndex=20
+        })
+        local flyScale=make("UIScale",flyHUD,{Scale=1})
+        local flyPanel=make("Frame",flyHUD,{Position=UDim2.fromOffset(0,50),Size=UDim2.fromOffset(126,206),
+            BackgroundColor3=C.bg,BorderSizePixel=0,Visible=false,ZIndex=21})
+        corner(flyPanel,13); stroke(flyPanel)
+        local flyBtn,clipBtn,flyNav
+        local flyValue=label(flyPanel,"FLY SPEED: 50",6,4,114,22,12,C.white,Enum.Font.GothamBold)
+        flyValue.TextXAlignment=Enum.TextXAlignment.Center
+        local function updateFlyUI()
+            if not alive or not flyHUD.Parent then return end
+            flyBtn.Text=flying and "FLY: AN" or "FLY: AUS"
+            flyBtn.TextColor3=flying and C.green or C.white
+            if flyNav then
+                flyNav.Text=flying and "FLY: AN" or "Fly"
+                flyNav.TextColor3=flying and C.green or C.white
+            end
+            flyPanel.Visible=flying
+            clipBtn.Text=noclip and "NOCLIP: AN" or "NOCLIP: AUS"
+            clipBtn.TextColor3=noclip and C.green or C.white
+            flyValue.Text="FLY SPEED: "..flySpeed
+            flyHUD.Size=UDim2.fromOffset(126,flying and 256 or 46)
+            local view=viewport()
+            flyScale.Scale=math.clamp(math.min(1,(view.Y-30)/(flying and 256 or 46)),0.5,1)
+        end
+        local function restoreCollisions(rec)
+            for part,original in pairs(rec.collisions) do
+                pcall(function() if part.Parent and not part.CanCollide then part.CanCollide=original end end)
+            end
+            table.clear(rec.collisions)
+        end
+        local function stopFly(reason)
+            flying=false; upHeld=nil; downHeld=nil
+            local rec=flight
+            flight=nil
+            if rec then
+                if rec.velocity then pcall(function() rec.velocity:Destroy() end) end
+                if rec.attachment then pcall(function() rec.attachment:Destroy() end) end
+                restoreCollisions(rec)
+                pcall(function()
+                    if rec.humanoid.Parent then
+                        if rec.humanoid.PlatformStand then rec.humanoid.PlatformStand=rec.platform end
+                        if not rec.humanoid.AutoRotate then rec.humanoid.AutoRotate=rec.autoRotate end
+                    end
+                end)
+                pcall(function()
+                    if rec.root.Parent then rec.root.AssemblyLinearVelocity=Vector3.zero end
+                end)
+            end
+            updateFlyUI()
+            if alive and reason then movementStatus.Text=reason end
+        end
+        local function startFly()
+            if flying or dead or not alive then return end
+            local c,h,r=character()
+            if not c then movementStatus.Text="Charakter nicht verfügbar."; return end
+            if h.SeatPart then movementStatus.Text="Zum Fliegen bitte absteigen."; return end
+            if speedEnabled then setSpeed(false) end
+            local rec={character=c,humanoid=h,root=r,platform=h.PlatformStand,autoRotate=h.AutoRotate,collisions={}}
+            flight=rec
+            local ok,err=pcall(function()
+                rec.attachment=make("Attachment",r,{Name="InxvFlyAttachment"})
+                rec.velocity=make("LinearVelocity",r,{
+                    Name="InxvFlyVelocity",Attachment0=rec.attachment,RelativeTo=Enum.ActuatorRelativeTo.World,
+                    VelocityConstraintMode=Enum.VelocityConstraintMode.Vector,VectorVelocity=Vector3.zero,
+                    ForceLimitsEnabled=false,Enabled=true
+                })
+                h.AutoRotate=false
+                h.PlatformStand=true
+            end)
+            if not ok then
+                stopFly("Fly konnte nicht gestartet werden.")
+                warn("[Inxv] Fly: "..tostring(err)); return
+            end
+            flying=true
+            movementStatus.Text="Fly aktiv | Joystick + Hoch/Runter"
+            updateFlyUI()
+            if not minimized then toggleMin() end
+        end
+        local function toggleFly()
+            if flying then stopFly("Fly ausgeschaltet.") else startFly() end
+        end
+        flyBtn=ctx.button(flyHUD,"FLY: AUS",0,0,126,46,toggleFly,pageConnections,C.purple,C.white)
+        flyBtn.ZIndex=22
+        local function adjustFly(delta)
+            flySpeed=math.clamp(flySpeed+delta,10,200)
+            updateFlyUI()
+        end
+        local fminus=ctx.button(flyPanel,"− 10",6,29,54,36,function() adjustFly(-10) end,pageConnections,C.card)
+        local fplus=ctx.button(flyPanel,"+ 10",66,29,54,36,function() adjustFly(10) end,pageConnections,C.card)
+        local up=ctx.button(flyPanel,"▲ HOCH",6,71,114,40,function() end,pageConnections,C.card)
+        local down=ctx.button(flyPanel,"▼ RUNTER",6,117,114,40,function() end,pageConnections,C.card)
+        clipBtn=ctx.button(flyPanel,"NOCLIP: AN",6,163,114,36,function()
+            noclip=not noclip
+            if flight and not noclip then restoreCollisions(flight) end
+            updateFlyUI()
+        end,pageConnections,C.card)
+        for _,obj in ipairs({flyValue,fminus,fplus,up,down,clipBtn}) do obj.ZIndex=22 end
+        clipBtn.TextSize=12
+        local function isPress(input)
+            return input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1
+        end
+        bind(up.InputBegan,function(input) if flying and isPress(input) then upHeld=input end end,pageConnections)
+        bind(down.InputBegan,function(input) if flying and isPress(input) then downHeld=input end end,pageConnections)
+        bind(UIS.InputEnded,function(input)
+            if input==upHeld then upHeld=nil end
+            if input==downHeld then downHeld=nil end
+        end,pageConnections)
+        bind(UIS.WindowFocusReleased,function() upHeld=nil; downHeld=nil end,pageConnections)
+        bind(RS.PreSimulation,function()
+            if not flying or not flight or not alive or dead then return end
+            local rec=flight
+            local c,h,r=character()
+            if c~=rec.character or h~=rec.humanoid or r~=rec.root or h.SeatPart then
+                stopFly("Fly beendet | Charakterwechsel oder Sitz."); return
+            end
+            local ok,err=pcall(function()
+                if not rec.velocity.Parent or not h.PlatformStand then
+                    stopFly("Fly beendet | Spielcontroller hat den Zustand geändert."); return
+                end
+                if noclip then
+                    for _,part in ipairs(c:GetDescendants()) do
+                        if part:IsA("BasePart") and part.CanCollide then
+                            if rec.collisions[part]==nil then rec.collisions[part]=true end
+                            part.CanCollide=false
+                        end
+                    end
+                end
+                local camera=WS.CurrentCamera
+                local direction=Vector3.zero
+                if camera then
+                    local cf=camera.CFrame
+                    local right=Vector3.new(cf.RightVector.X,0,cf.RightVector.Z)
+                    if right.Magnitude<0.001 then right=Vector3.xAxis else right=right.Unit end
+                    local forward=Vector3.yAxis:Cross(right)
+                    local raw
+                    if controls then
+                        local got,value=pcall(function() return controls:GetMoveVector() end)
+                        if got and typeof(value)=="Vector3" then raw=value end
+                    end
+                    if raw then
+                        direction=right*raw.X+cf.LookVector*(-raw.Z)
+                    else
+                        local move=h.MoveDirection
+                        direction=right*move:Dot(right)+cf.LookVector*move:Dot(forward)
+                    end
+                end
+                local upKey,downKey=false,false
+                if not UIS:GetFocusedTextBox() then
+                    upKey=UIS:IsKeyDown(Enum.KeyCode.E) or UIS:IsKeyDown(Enum.KeyCode.Space)
+                    downKey=UIS:IsKeyDown(Enum.KeyCode.Q) or UIS:IsKeyDown(Enum.KeyCode.LeftControl)
+                end
+                local vertical=((upHeld or upKey) and 1 or 0)-((downHeld or downKey) and 1 or 0)
+                direction=direction+Vector3.yAxis*vertical
+                if direction.Magnitude>1 then direction=direction.Unit end
+                rec.velocity.VectorVelocity=direction*flySpeed
+            end)
+            if not ok then stopFly("Fly-Fehler. Log prüfen."); warn("[Inxv] Fly: "..tostring(err)) end
+        end,pageConnections)
+        flyNav=ctx.button(own,"Fly",0,0,100,44,toggleFly,pageConnections,C.card)
+        updateFlyUI()
         local showExternal
         local scriptsBtn=ctx.button(own,"Externe Scripts",0,0,120,44,function() showExternal(true) end,pageConnections,C.card)
         local homeBtn=ctx.button(own,"Bibliothek",0,0,100,44,function() renderHub() end,pageConnections,C.card)
@@ -2506,8 +2687,8 @@ local horse={
                 status.Text="Falsches Spiel."; return
             end
             local entry=entries[selected]
-            if speedEnabled then
-                status.Text="Bitte Speed zuerst selbst ausschalten."
+            if speedEnabled or flying then
+                status.Text="Bitte Speed und Fly zuerst ausschalten."
                 return
             end
             busy=true; refresh()
@@ -2553,8 +2734,12 @@ local horse={
             rect(speedBtn,x2,y2+50,half,44); rect(resetBtn,x2+half+gap,y2+50,half,44)
             rect(tripleBtn,12,105,cw,44)
             rect(movementStatus,wide and x2 or 12,wide and 130 or 265,wide and cw or w-24,28)
-            local nav=(w-32)/2
-            rect(scriptsBtn,12,h-49,nav,44); rect(homeBtn,20+nav,h-49,nav,44)
+            local nav=(w-40)/3
+            rect(flyNav,12,h-49,nav,44)
+            rect(scriptsBtn,20+nav,h-49,nav,44); rect(homeBtn,28+2*nav,h-49,nav,44)
+            scriptsBtn.TextSize=11; homeBtn.TextSize=12
+            local view=viewport()
+            flyScale.Scale=math.clamp(math.min(1,(view.Y-30)/(flying and 256 or 46)),0.5,1)
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-24,22)
             rect(warning,12,26,w-24,wide and 24 or 32)
@@ -2592,7 +2777,9 @@ local horse={
             end
         end)
         return function()
+            stopFly()
             alive=false; speedEnabled=false; tripleSpeed=false
+            if flyHUD.Parent then flyHUD:Destroy() end
             restoreSpeed()
             pcall(task.cancel,speedWorker)
         end
@@ -2620,13 +2807,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 1 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 2 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 8 . 1 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 8 . 2 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
