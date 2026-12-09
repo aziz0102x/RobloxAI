@@ -1,4 +1,4 @@
--- Inxv Hub v8.2 Beta | Mobile-first module launcher
+-- Inxv Hub v8.3 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 8 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 8 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2516,6 +2516,7 @@ local horse={
             flight=nil
             if rec then
                 if rec.velocity then pcall(function() rec.velocity:Destroy() end) end
+                if rec.orientation then pcall(function() rec.orientation:Destroy() end) end
                 if rec.attachment then pcall(function() rec.attachment:Destroy() end) end
                 restoreCollisions(rec)
                 pcall(function()
@@ -2537,14 +2538,25 @@ local horse={
             if not c then movementStatus.Text="Charakter nicht verfügbar."; return end
             if h.SeatPart then movementStatus.Text="Zum Fliegen bitte absteigen."; return end
             if speedEnabled then setSpeed(false) end
-            local rec={character=c,humanoid=h,root=r,platform=h.PlatformStand,autoRotate=h.AutoRotate,collisions={}}
+            local rec={character=c,humanoid=h,root=r,platform=h.PlatformStand,autoRotate=h.AutoRotate,collisions={},command=Vector3.zero,lastPosition=r.Position,lastVelocity=r.AssemblyLinearVelocity,blockedTime=0,flightAge=0}
             flight=rec
             local ok,err=pcall(function()
                 rec.attachment=make("Attachment",r,{Name="InxvFlyAttachment"})
                 rec.velocity=make("LinearVelocity",r,{
                     Name="InxvFlyVelocity",Attachment0=rec.attachment,RelativeTo=Enum.ActuatorRelativeTo.World,
                     VelocityConstraintMode=Enum.VelocityConstraintMode.Vector,VectorVelocity=Vector3.zero,
-                    ForceLimitsEnabled=false,Enabled=true
+                    ForceLimitsEnabled=true,ForceLimitMode=Enum.ForceLimitMode.Magnitude,
+                    MaxForce=math.max(1,r.AssemblyMass)*(WS.Gravity+140),Enabled=true
+                })
+                local facing=r.CFrame.LookVector
+                facing=Vector3.new(facing.X,0,facing.Z)
+                if facing.Magnitude<0.001 then facing=Vector3.new(0,0,-1) end
+                rec.orientation=make("AlignOrientation",r,{
+                    Name="InxvFlyOrientation",Attachment0=rec.attachment,
+                    Mode=Enum.OrientationAlignmentMode.OneAttachment,
+                    RigidityEnabled=false,Responsiveness=18,MaxAngularVelocity=8,
+                    MaxTorque=math.max(1,r.AssemblyMass)*4000,
+                    CFrame=CFrame.lookAt(Vector3.zero,facing.Unit),Enabled=true
                 })
                 h.AutoRotate=false
                 h.PlatformStand=true
@@ -2588,7 +2600,7 @@ local horse={
             if input==downHeld then downHeld=nil end
         end,pageConnections)
         bind(UIS.WindowFocusReleased,function() upHeld=nil; downHeld=nil end,pageConnections)
-        bind(RS.PreSimulation,function()
+        bind(RS.PreSimulation,function(delta)
             if not flying or not flight or not alive or dead then return end
             local rec=flight
             local c,h,r=character()
@@ -2596,8 +2608,28 @@ local horse={
                 stopFly("Fly beendet | Charakterwechsel oder Sitz."); return
             end
             local ok,err=pcall(function()
-                if not rec.velocity.Parent or not h.PlatformStand then
+                if not rec.velocity.Parent or not rec.orientation.Parent or not h.PlatformStand then
                     stopFly("Fly beendet | Spielcontroller hat den Zustand geändert."); return
+                end
+                local dt=math.clamp(tonumber(delta) or 1/60,0.001,0.25)
+                rec.flightAge=rec.flightAge+dt
+                local pos,actual=r.Position,r.AssemblyLinearVelocity
+                local expected=rec.lastVelocity*dt
+                local discrepancy=(pos-rec.lastPosition-expected).Magnitude
+                local limit=math.max(10,math.max(flySpeed,actual.Magnitude,rec.lastVelocity.Magnitude)*dt*2+4)
+                if rec.flightAge>0.15 and discrepancy>limit then
+                    warn("[Inxv] Fly stopped: unexpected position jump ("..string.format("%.1f",discrepancy)..")")
+                    stopFly("Fly beendet | Positionssprung erkannt."); return
+                end
+                rec.lastPosition=pos; rec.lastVelocity=actual
+                if noclip and rec.flightAge>0.5 and rec.command.Magnitude>12 and actual:Dot(rec.command.Unit)<rec.command.Magnitude*0.25 then
+                    rec.blockedTime=rec.blockedTime+dt
+                else
+                    rec.blockedTime=0
+                end
+                if rec.blockedTime>0.65 then
+                    warn("[Inxv] Fly stopped: motion blocked or corrected.")
+                    stopFly("Fly beendet | Bewegung blockiert."); return
                 end
                 if noclip then
                     for _,part in ipairs(c:GetDescendants()) do
@@ -2634,7 +2666,16 @@ local horse={
                 local vertical=((upHeld or upKey) and 1 or 0)-((downHeld or downKey) and 1 or 0)
                 direction=direction+Vector3.yAxis*vertical
                 if direction.Magnitude>1 then direction=direction.Unit end
-                rec.velocity.VectorVelocity=direction*flySpeed
+                local desired=direction*flySpeed
+                local change=desired-rec.command
+                local maxChange=100*dt
+                if change.Magnitude>maxChange then change=change.Unit*maxChange end
+                rec.command=rec.command+change
+                rec.velocity.VectorVelocity=rec.command
+                local facing=Vector3.new(direction.X,0,direction.Z)
+                if facing.Magnitude>0.08 then
+                    rec.orientation.CFrame=CFrame.lookAt(Vector3.zero,facing.Unit)
+                end
             end)
             if not ok then stopFly("Fly-Fehler. Log prüfen."); warn("[Inxv] Fly: "..tostring(err)) end
         end,pageConnections)
@@ -2807,13 +2848,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 2 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 3 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 8 . 2 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 8 . 3 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
