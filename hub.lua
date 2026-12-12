@@ -1,4 +1,4 @@
--- Inxv Hub v9.8 Beta | Mobile-first module launcher
+-- Inxv Hub v9.9 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 9 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2515,6 +2515,8 @@ local upgradeKill={
         local enabled=false
         local followEnabled=false
         local setFollow
+        local movementProbe=false
+        local stopMovementProbe
         local radius=20
         local interval=1/20
         local scanInterval=0.20
@@ -2569,6 +2571,7 @@ local upgradeKill={
             if p and touchService then pcall(function() touchService:SendTouchEvent(touchId,Enum.UserInputState.End.Value,p.X,p.Y) end) end
         end
         local function setAura(v)
+            if v and movementProbe then stopMovementProbe(false) end
             if v and learning then status.Text="Touch-Auswahl zuerst abschließen."; return end
             if v and diagnosing then status.Text="Diagnose erst beenden."; return end
             if v and followEnabled then setFollow(false) end
@@ -2721,6 +2724,7 @@ local upgradeKill={
             print("[INXV DIAG] Angriffstaste: "..(attack and attack:GetFullName() or "keine eindeutige erkannt"))
         end
         local function startDiagnostic()
+            if movementProbe then stopMovementProbe(false) end
             if followEnabled then setFollow(false) end
             if diagnosing then clearDiagnostic(); status.Text="Diagnose beendet | Log öffnen."; return end
             learning=false; learnEpoch=learnEpoch+1
@@ -2834,6 +2838,7 @@ local upgradeKill={
             lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN"
         end
         local function learnTouch(mode)
+            if movementProbe then stopMovementProbe(false) end
             if followEnabled then setFollow(false) end
             if diagnosing then clearDiagnostic() end
             if learning then
@@ -2995,6 +3000,7 @@ local upgradeKill={
             if followButton then followButton.Text=followEnabled and "TP LOCK: AN" or "TP LOCK: AUS" end
         end
         setFollow=function(v,reason)
+            if v and movementProbe then stopMovementProbe(false) end
             if v and (learning or diagnosing) then status.Text="Diagnose / Lernen zuerst beenden."; return end
             if v and enabled then setAura(false) end
             followEnabled=v
@@ -3156,6 +3162,111 @@ local upgradeKill={
             paintTP(true)
             reportFollow("Ziel erfasst","Ziel erfasst | manuell schlagen")
         end
+        -- Read-only movement probe: compare local-player model parts during manual walking.
+        local movementBtn
+        local probeEntries={}
+        local probeStart=0
+        local probeCameraStart=nil
+        local probeCameraTravel=0
+        local probeCameraLast=nil
+        local probeDuration=10
+        local function captureMovementCandidates()
+            local seenParts={}
+            local seenModels={}
+            local function addModel(model)
+                if not model or not model:IsA("Model") or seenModels[model] or not model:IsDescendantOf(WS) then return end
+                seenModels[model]=true
+                if not ownedModel(model,player) then return end
+                local root=rootOf(model)
+                local function addPart(part)
+                    if not part or not part:IsA("BasePart") or seenParts[part] or #probeEntries>=160 then return end
+                    seenParts[part]=true
+                    probeEntries[#probeEntries+1]={part=part,model=model,start=part.Position,last=part.Position,travel=0,net=0}
+                end
+                addPart(root)
+                for _,obj in ipairs(model:GetDescendants()) do
+                    if #probeEntries>=160 then break end
+                    if obj:IsA("BasePart") and not obj:FindFirstAncestorOfClass("Accessory") and not obj:FindFirstAncestorOfClass("Tool") then addPart(obj) end
+                end
+            end
+            addModel(player.Character)
+            for _,obj in ipairs(WS:GetDescendants()) do
+                if #probeEntries>=160 then break end
+                if obj:IsA("Model") and ownedModel(obj,player) then addModel(obj) end
+            end
+            local camera=WS.CurrentCamera
+            local subject=camera and camera.CameraSubject
+            print("[INXV MOVE] Character: "..(player.Character and player.Character:GetFullName() or "nil"))
+            print("[INXV MOVE] CameraSubject: "..(subject and subject:GetFullName() or "nil"))
+            print("[INXV MOVE] Eigene Teile: "..#probeEntries)
+        end
+        stopMovementProbe=function(showResult)
+            movementProbe=false
+            if movementBtn then movementBtn.Text="BEWEGUNG TESTEN" end
+            if not showResult then
+                table.clear(probeEntries)
+                tpHint.Visible=false
+                return
+            end
+            table.sort(probeEntries,function(x,y) return x.net>y.net end)
+            print(string.format("[INXV MOVE] Kamera bewegt: %.1f Studs | geprüfte eigene Teile: %d",probeCameraTravel,#probeEntries))
+            for index,entry in ipairs(probeEntries) do
+                if index>6 then break end
+                local part=entry.part
+                if part.Parent then
+                    print(string.format("[INXV MOVE] %s | netto %.1f | Weg %.1f | Anchored=%s",
+                        part:GetFullName(),entry.net,entry.travel,tostring(part.Anchored)))
+                end
+            end
+            local best=probeEntries[1]
+            local result=best and best.net>=2 and "Modell bewegt" or "Kein bewegtes Modell"
+            tpHint.Text=result.." | Log"
+            tpHint.Visible=true
+            status.Text="Bewegungstest fertig | Log öffnen."
+            count.Text=string.format("Teile: %d | Kamera: %.1f Studs",#probeEntries,probeCameraTravel)
+            table.clear(probeEntries)
+        end
+        local function startMovementProbe()
+            if movementProbe then stopMovementProbe(true); return end
+            if followEnabled then setFollow(false) end
+            if enabled then setAura(false) end
+            if diagnosing then clearDiagnostic() end
+            learning=false; learnEpoch=learnEpoch+1
+            updateLearnButtons()
+            table.clear(probeEntries)
+            captureMovementCandidates()
+            local camera=WS.CurrentCamera
+            probeCameraStart=camera and camera.CFrame.Position
+            probeCameraLast=probeCameraStart
+            probeCameraTravel=0
+            probeStart=os.clock()
+            movementProbe=true
+            movementBtn.Text="TEST STOPPEN"
+            tpHint.Visible=true; tpHint.Text="10 s normal laufen"
+            status.Text="Bewegungstest: normal laufen, nicht zuschlagen."
+            if not minimized then toggleMin() end
+        end
+        local function movementProbeStep()
+            for _,entry in ipairs(probeEntries) do
+                if entry.part.Parent then
+                    local pos=entry.part.Position
+                    entry.travel=entry.travel+(pos-entry.last).Magnitude
+                    entry.net=(pos-entry.start).Magnitude
+                    entry.last=pos
+                end
+            end
+            local camera=WS.CurrentCamera
+            if camera then
+                local pos=camera.CFrame.Position
+                if probeCameraLast then probeCameraTravel=probeCameraTravel+(pos-probeCameraLast).Magnitude end
+                probeCameraLast=pos
+            end
+            local left=probeDuration-(os.clock()-probeStart)
+            if left<=0 then stopMovementProbe(true); return end
+            tpHint.Text=math.ceil(left).." s normal laufen"
+        end
+        movementBtn=ctx.button(panel,"BEWEGUNG TESTEN",12,0,120,40,startMovementProbe,pageConnections,C.card,C.cyan)
+        movementBtn.TextSize=10
         local externalScripts={
             {name="NoLimit Hub",url="https://raw.githubusercontent.com/NoLimit030/nolimit/refs/heads/main/nolimitFertig",info="Auto Combat / ESP | als keyless gelistet"},
             {name="RenrenHub V3",url="https://raw.githubusercontent.com/rendays666/renrenscript/refs/heads/main/renrenhub%20%2B1UPGRADE%20per%20kill.lua",info="Aim Lock / ESP | verschleierter Fremdcode"}
@@ -3211,6 +3322,7 @@ local upgradeKill={
         extStart=ctx.button(externalWindow,"Fremdcode ausdrücklich starten",14,226,316,40,function()
             if externalBusy or not selectedExternal or not alive or dead then return end
             local entry=externalScripts[selectedExternal]
+            if movementProbe then stopMovementProbe(false) end
             externalBusy=true
             updateExternalSelection()
             if followEnabled then setFollow(false) end
@@ -3277,15 +3389,24 @@ local upgradeKill={
                 rect(count,12,258,w-24,20)
             end
             auraBtn.TextSize=11; diagBtn.TextSize=10
-            local half=(w-32)/2
-            rect(scriptsBtn,12,h-46,half,40)
-            rect(back,20+half,h-46,half,40)
+            local third=(w-40)/3
+            rect(movementBtn,12,h-46,third,40)
+            rect(scriptsBtn,20+third,h-46,third,40)
+            rect(back,28+2*third,h-46,third,40)
+            scriptsBtn.TextSize=11; back.TextSize=11
         end
         fit()
         local worker=task.spawn(function()
             while alive and not dead do
                 local started=os.clock()
-                if followEnabled then
+                if movementProbe then
+                    local ok,err=pcall(movementProbeStep)
+                    if not ok then
+                        stopMovementProbe(false)
+                        warn("[INXV MOVE] "..tostring(err))
+                        status.Text="Bewegungstest Fehler | Log prüfen"
+                    end
+                elseif followEnabled then
                     local ok,err=pcall(followStep)
                     if not ok then
                         setFollow(false,"TP Lock Fehler | Log prüfen")
@@ -3381,6 +3502,8 @@ local upgradeKill={
         return function()
             alive=false; enabled=false; epoch=epoch+1
             followEnabled=false
+            movementProbe=false
+            table.clear(probeEntries)
             if tpIcon.Parent then tpIcon:Destroy() end
             if externalShade.Parent then externalShade:Destroy() end
             learning=false; learnEpoch=learnEpoch+1
@@ -3930,13 +4053,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 8 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 9 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 8 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 9 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
