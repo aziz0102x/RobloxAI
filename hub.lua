@@ -1,4 +1,4 @@
--- Inxv Hub v13.0 Beta | Mobile-first module launcher
+-- Inxv Hub v13.1 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 3 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2443,7 +2443,59 @@ local criminal={
         local lootActions={["pick up"]=true,pickup=true,collect=true,take=true,loot=true,grab=true,steal=true,
             ["aufheben"]=true,["einsammeln"]=true,["nehmen"]=true,["stehlen"]=true}
         local sellActions={sell=true,["sell loot"]=true,["sell all"]=true,["verkaufen"]=true,["beute verkaufen"]=true}
+        local function stoneName(v)
+            if type(v)~="string" then return false end
+            local raw=v:gsub("(%l)(%u)","%1 %2")
+            local n=plain(raw)
+            for word in n:gmatch("%S+") do
+                if word=="rock" or word=="rocks" or word=="stone" or word=="stones"
+                    or word=="pebble" or word=="pebbles" or word=="boulder" or word=="boulders"
+                    or word=="stein" or word=="steine" or word=="kiesel" or word=="fels"
+                    or word:match("^rock%d+$") or word:match("^stone%d+$")
+                    or word:match("^smallrock%d*$") or word:match("^bigrock%d*$")
+                    or word:match("^smallstone%d*$") or word:match("^bigstone%d*$") then return true end
+            end
+            return false
+        end
+        local function stoneObject(o)
+            if not o then return false end
+            if stoneName(o.Name) then return true end
+            if o:IsA("ProximityPrompt") and stoneName(o.ObjectText) then return true end
+            for _,key in ipairs({"ItemName","LootName","DisplayName","ItemType","LootType","Category","Type"}) do
+                if stoneName(o:GetAttribute(key)) then return true end
+            end
+            return false
+        end
+        local function excludedLoot(obj,part,prompt)
+            if stoneObject(prompt) then return true end
+            local seen={}
+            local function inspect(o)
+                while o and o~=WS do
+                    if seen[o] then break end
+                    seen[o]=true
+                    if stoneObject(o) then return true end
+                    o=o.Parent
+                end
+                return false
+            end
+            if inspect(obj) or inspect(part) then return true end
+            -- A generic Handle can still belong to a prompt named Rock / Stone.
+            local function localPrompts(o)
+                if not o then return false end
+                for _,v in ipairs(o:GetChildren()) do
+                    if v:IsA("ProximityPrompt") and stoneObject(v) then return true end
+                    if v:IsA("Attachment") then
+                        for _,p in ipairs(v:GetChildren()) do
+                            if p:IsA("ProximityPrompt") and stoneObject(p) then return true end
+                        end
+                    end
+                end
+                return false
+            end
+            return localPrompts(obj) or localPrompts(part)
+        end
         local function kind(p)
+            if excludedLoot(p.Parent,nil,p) then return "OTHER" end
             local action=plain(p.ActionText)
             if lootActions[action] then return "LOOT" end
             if sellActions[action] then return "SELL" end
@@ -2613,6 +2665,7 @@ local criminal={
         end,pageConnections)
         bind(WS.DescendantRemoving,function(o) candidates[o]=nil end,pageConnections)
         local function anchor(o)
+            if not o then return nil end
             if o:IsA("BasePart") then return o end
             if o:IsA("Attachment") and o.Parent and o.Parent:IsA("BasePart") then return o.Parent end
             if o:IsA("Model") then
@@ -2628,19 +2681,64 @@ local criminal={
                 end
             end
         end
+        local valueKeys={"SellPrice","SellValue","LootValue","CashValue","MoneyValue","ItemValue","Worth","Price","Value"}
+        local function currencyText(v)
+            if type(v)~="string" then return nil end
+            local raw=v:match("%$%s*([%d,%.]+)")
+            if not raw then return nil end
+            local amount=tonumber((raw:gsub(",","")))
+            if amount and amount>0 and amount<math.huge then return amount end
+        end
+        local function amountOf(v)
+            if type(v)=="number" and v>0 and v<math.huge then return v end
+            if type(v)=="string" then
+                local n=tonumber((v:gsub(",",""))) or currencyText(v)
+                if n and n>0 and n<math.huge then return n end
+            end
+        end
+        local function formatAmount(n)
+            local t=math.abs(n-math.floor(n))<0.005 and string.format("%.0f",n) or string.format("%.2f",n)
+            local whole,decimal=t:match("^(%d+)(.*)$")
+            if not whole then return "" end
+            whole=whole:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
+            return "$"..whole..decimal
+        end
+        local function lootValue(o,part,prompt)
+            local checked={}
+            local function read(x)
+                if not x or checked[x] then return nil end
+                checked[x]=true
+                for _,key in ipairs(valueKeys) do
+                    local n=amountOf(x:GetAttribute(key))
+                    if n then return n end
+                    local child=x:FindFirstChild(key)
+                    if child and (child:IsA("NumberValue") or child:IsA("IntValue") or child:IsA("StringValue")) then
+                        n=amountOf(child.Value)
+                        if n then return n end
+                    end
+                end
+                if x:IsA("ProximityPrompt") then return currencyText(x.ObjectText) or currencyText(x.ActionText) end
+            end
+            local n=read(o) or read(part) or read(prompt)
+            if not n and part and part.Parent and (part.Parent:IsA("Tool") or part.Parent:IsA("Model")) then
+                n=read(part.Parent)
+            end
+            return n and formatAmount(n) or ""
+        end
         local function addMark(o,e)
             local color=e.kind=="npc" and npcColor or lootColor
             local hi=make("Highlight",espFolder,{
                 Adornee=o:IsA("Tool") and e.part or o,DepthMode=Enum.HighlightDepthMode.AlwaysOnTop,
-                FillColor=color,OutlineColor=color,FillTransparency=0.83,OutlineTransparency=0.08
+                FillColor=color,OutlineColor=color,FillTransparency=e.kind=="npc" and 0.78 or 0.68,OutlineTransparency=0.15
             })
             local bb=make("BillboardGui",espFolder,{
-                Adornee=e.part,AlwaysOnTop=true,Size=UDim2.fromOffset(155,35),
-                StudsOffsetWorldSpace=Vector3.new(0,e.kind=="npc" and 3.2 or 1.8,0),MaxDistance=350
+                Adornee=e.part,AlwaysOnTop=true,Size=UDim2.fromOffset(95,18),
+                StudsOffsetWorldSpace=Vector3.new(0,e.part.Size.Y*0.5+0.35,0),MaxDistance=350,
+                Enabled=e.kind=="loot" and e.value~=""
             })
             local text=make("TextLabel",bb,{
-                Size=UDim2.fromScale(1,1),BackgroundTransparency=1,TextColor3=color,TextStrokeTransparency=0.3,
-                TextSize=12,Font=Enum.Font.GothamBold,TextWrapped=true
+                Size=UDim2.fromScale(1,1),BackgroundTransparency=1,TextColor3=Color3.fromRGB(235,255,242),TextStrokeTransparency=0.15,
+                TextSize=12,Font=Enum.Font.GothamMedium,TextWrapped=false
             })
             marks[o]={highlight=hi,billboard=bb,text=text,kind=e.kind}
             return marks[o]
@@ -2654,14 +2752,19 @@ local criminal={
             local origin=root and root.Position or (camera and camera.CFrame.Position)
             if not origin then clearMarks(); return end
             local found={}
-            local function offer(o,part,category,name)
+            local function offer(o,part,category,name,prompt)
                 if not o or not part or not part:IsA("BasePart") or not o:IsDescendantOf(WS) or (ch and o:IsDescendantOf(ch)) then return end
+                if category=="loot" and excludedLoot(o,part,prompt) then return end
                 local model=part:FindFirstAncestorOfClass("Model")
                 if model and Players:GetPlayerFromCharacter(model) then return end
                 if category=="loot" and model and model:FindFirstChildOfClass("Humanoid") then return end
                 local d=(part.Position-origin).Magnitude
                 if d>350 then return end
-                if not found[o] or category=="npc" then found[o]={part=part,kind=category,name=name,d=d} end
+                local value=category=="loot" and lootValue(o,part,prompt) or ""
+                local old=found[o]
+                if not old or category=="npc" or (old.value=="" and value~="") then
+                    found[o]={part=part,kind=category,value=value,d=d}
+                end
             end
             for o in pairs(candidates) do
                 if not o.Parent or not o:IsDescendantOf(WS) then candidates[o]=nil
@@ -2675,7 +2778,7 @@ local criminal={
                     local part=anchor(host)
                     if part then
                         local name=o.ObjectText~="" and o.ObjectText or part.Name
-                        offer(host:IsA("Attachment") and part or host,part,"loot",name)
+                        offer(host:IsA("Attachment") and part or host,part,"loot",name,o)
                     end
                 elseif flags.loot and o:IsA("Tool") then
                     offer(o,anchor(o),"loot",o.Name)
@@ -2700,7 +2803,9 @@ local criminal={
                 if v and v.kind~=e.kind then v.highlight:Destroy(); v.billboard:Destroy(); marks[o]=nil; v=nil end
                 v=v or addMark(o,e)
                 v.billboard.Adornee=e.part
-                v.text.Text=string.format("%s | %s\n%.0f Studs",e.kind=="npc" and "NPC" or "LOOT",e.name,e.d)
+                v.billboard.StudsOffsetWorldSpace=Vector3.new(0,e.part.Size.Y*0.5+0.35,0)
+                v.billboard.Enabled=e.kind=="loot" and e.value~=""
+                v.text.Text=e.value
                 espCount[e.kind]=espCount[e.kind]+1
             end
             for o,v in pairs(marks) do
@@ -2749,10 +2854,12 @@ local criminal={
             if not root then lootReport("Keine aktive Spielfigur"); return end
             seed()
             local found={}
-            local function offer(obj,part)
+            local function offer(obj,part,prompt)
                 if not obj or not part or not part:IsA("BasePart") or not obj:IsDescendantOf(WS) or obj:IsDescendantOf(ch) then return end
+                if excludedLoot(obj,part,prompt) then return end
                 local assembly=part.AssemblyRootPart
                 if not assembly or assembly.Anchored or not assembly:IsDescendantOf(WS) then return end
+                if excludedLoot(obj,assembly,prompt) then return end
                 if assembly~=obj and not assembly:IsDescendantOf(obj) then return end
                 local ancestor=assembly
                 while ancestor and ancestor~=WS do
@@ -2760,7 +2867,7 @@ local criminal={
                     ancestor=ancestor.Parent
                 end
                 for _,p in ipairs(assembly:GetConnectedParts(true)) do
-                    if p.Anchored or (p~=obj and not p:IsDescendantOf(obj)) then return end
+                    if p.Anchored or (p~=obj and not p:IsDescendantOf(obj)) or excludedLoot(obj,p,prompt) then return end
                 end
                 if assembly.Size.Magnitude>15 or assembly.AssemblyMass>150 then return end
                 local d=(assembly.Position-root.Position).Magnitude
@@ -2775,7 +2882,7 @@ local criminal={
                         if host then
                             local part=anchor(host)
                             local container=host:IsA("Attachment") and part or host
-                            if container then offer(container,part) end
+                            if container then offer(container,part,obj) end
                         end
                     end
                 end
@@ -4290,13 +4397,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 0 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 1 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 0 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 1 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
