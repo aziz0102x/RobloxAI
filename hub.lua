@@ -1,4 +1,4 @@
--- Inxv Hub v12.9 Beta | Mobile-first module launcher
+-- Inxv Hub v13.0 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 2 . 9 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2711,9 +2711,35 @@ local criminal={
         local lootResult=nil
         local lootResultUntil=0
         local lootButton
+        local lootIcon=make("TextButton",safe,{
+            Name="CriminalLootIcon",AnchorPoint=Vector2.new(1,0.5),
+            Position=UDim2.new(1,-14,0.49,0),Size=UDim2.fromOffset(48,48),
+            BackgroundColor3=C.card,BackgroundTransparency=0.08,BorderSizePixel=0,
+            Text="LOOT",TextColor3=lootColor,Font=Enum.Font.GothamBold,TextSize=11,
+            AutoButtonColor=false,Visible=false,ZIndex=28
+        })
+        corner(lootIcon,24)
+        local lootRing=stroke(lootIcon,lootColor,1.5)
+        local lootToast=make("TextLabel",lootIcon,{
+            AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(0,-6,0.5,0),
+            Size=UDim2.fromOffset(155,38),BackgroundColor3=C.bg,BackgroundTransparency=0.15,
+            BorderSizePixel=0,Text="",TextColor3=C.white,TextSize=10,
+            Font=Enum.Font.GothamMedium,TextWrapped=true,Visible=false,ZIndex=29
+        })
+        corner(lootToast,7)
+        local function paintLoot()
+            lootIcon.Text=lootBusy and "..." or "LOOT"
+            lootIcon.TextColor3=lootBusy and C.muted or lootColor
+            lootRing.Color=lootBusy and C.muted or lootColor
+            if lootButton then lootButton.Text=lootBusy and "LOOT TP: ..." or "LOOT TP" end
+            lootIcon.Visible=alive and not dead and minimized
+            lootToast.Visible=lootIcon.Visible and lootResult~=nil and os.clock()<lootResultUntil
+            lootToast.Text=lootResult or ""
+        end
         local function lootReport(msg)
             lootResult=msg; lootResultUntil=os.clock()+8
             status.Text=msg
+            paintLoot()
             print("[INXV LOOT TP] "..msg)
         end
         local function bringLoot()
@@ -2764,7 +2790,7 @@ local criminal={
             table.sort(list,function(x,y) return x.d<y.d end)
             if #list==0 then lootReport("Kein beweglicher Loot im Radius"); return end
             lootBusy=true
-            lootButton.Text="LOOT TP: ... "
+            paintLoot()
             local moved={}
             for i=1,math.min(8,#list) do
                 local part=list[i].part
@@ -2783,18 +2809,24 @@ local criminal={
                     if not item.part:IsDescendantOf(WS) then removed=removed+1
                     elseif (item.part.Position-item.dest).Magnitude<=8 then stayed=stayed+1 end
                 end
-                lootBusy=false; lootButton.Text="LOOT TP"
+                lootBusy=false
                 lootReport(string.format("Lokal nahe: %d/%d | Entfernt: %d",stayed,#moved,removed))
             end)
         end
-        lootButton=ctx.button(panel,"LOOT TP",12,0,120,34,function()
+        local function requestLoot()
+            if not alive or dead or lootBusy then return end
             local ok,err=pcall(bringLoot)
             if not ok then
-                lootBusy=false; lootButton.Text="LOOT TP"
+                lootBusy=false
                 lootReport("TP Fehler | Log pruefen")
                 warn("[INXV LOOT TP] "..tostring(err))
             end
-        end,pageConnections,C.card,C.cyan)
+        end
+        lootButton=ctx.button(panel,"LOOT TP",12,0,120,34,requestLoot,pageConnections,C.card,C.cyan)
+        bind(lootIcon.Activated,function()
+            if minimized and canControl() then requestLoot() end
+        end,pageConnections)
+        paintLoot()
         local fallSample=nil
         local fallResult=nil
         local function descentStep()
@@ -2889,6 +2921,7 @@ local criminal={
         bind(RS.Heartbeat,function()
             if not alive or dead then return end
             jumpPad.Visible=flags.jump and minimized
+            paintLoot()
             if not canControl() then clearHeld() end
             for input in pairs(held) do
                 local state=input.UserInputState
@@ -2955,6 +2988,7 @@ local criminal={
             pcall(task.cancel,worker)
             if espFolder.Parent then espFolder:Destroy() end
             if jumpPad.Parent then jumpPad:Destroy() end
+            if lootIcon.Parent then lootIcon:Destroy() end
             if overlay.Parent then overlay:Destroy() end
         end
     end
@@ -4256,13 +4290,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 9 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 0 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 9 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 0 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
