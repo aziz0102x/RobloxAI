@@ -1,4 +1,4 @@
--- Inxv Hub v12.5 Beta | Mobile-first module launcher
+-- Inxv Hub v12.6 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 2 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 2 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2409,7 +2409,7 @@ local desert={
 }
 table.insert(modules,desert)
 local criminal={
-    id="criminal-simulator",title="Criminal Simulator",description="Fallbremse / Inf Jump / ESP",icon="C",
+    id="criminal-simulator",title="Criminal Simulator",description="NoFall Beta / Inf Jump / ESP",icon="C",
     places={[83048653078891]=true},universe=10769851460,
     build=function(ctx)
         local panel=section(ctx.body)
@@ -2708,19 +2708,37 @@ local criminal={
         local fallSample=nil
         local fallResult=nil
         local brakeRoot,brakeAttachment,brakeForce
+        local segmentRoot,segmentPeak,segmentPulse
+        local segmentResets=0
+        local function clearSegments()
+            segmentRoot=nil; segmentPeak=nil; segmentPulse=false; segmentResets=0
+        end
         local function clearBrake()
             if brakeForce then brakeForce:Destroy() end
             if brakeAttachment then brakeAttachment:Destroy() end
             brakeRoot=nil; brakeAttachment=nil; brakeForce=nil
         end
         local function descentStep()
-            if not alive or dead or not flags.fall or not canControl() then clearBrake(); return end
+            if not alive or dead or not flags.fall or not canControl() then clearBrake(); clearSegments(); return end
             local ch,h,root=character()
-            if not root then clearBrake(); return end
+            if not root then clearBrake(); clearSegments(); return end
             local state=h:GetState()
             local v=root.AssemblyLinearVelocity
-            if h.FloorMaterial~=Enum.Material.Air or v.Y>0 or
-                (state~=Enum.HumanoidStateType.Freefall and state~=Enum.HumanoidStateType.FallingDown and state~=Enum.HumanoidStateType.Jumping) then
+            if h.FloorMaterial~=Enum.Material.Air then
+                clearBrake()
+                if not fallSample or fallSample.landed then clearSegments() end
+                return
+            end
+            if segmentRoot~=root then clearSegments(); segmentRoot=root; segmentPeak=root.Position.Y end
+            if segmentPulse then
+                segmentPulse=false
+                if state~=Enum.HumanoidStateType.Swimming and state~=Enum.HumanoidStateType.Climbing and state~=Enum.HumanoidStateType.Seated then
+                    h:ChangeState(Enum.HumanoidStateType.Freefall)
+                    state=h:GetState()
+                end
+            end
+            segmentPeak=math.max(segmentPeak or root.Position.Y,root.Position.Y)
+            if v.Y>0 or (state~=Enum.HumanoidStateType.Freefall and state~=Enum.HumanoidStateType.FallingDown and state~=Enum.HumanoidStateType.Jumping) then
                 clearBrake(); return
             end
             local mass=root.AssemblyMass
@@ -2740,6 +2758,18 @@ local criminal={
             ray.FilterDescendantsInstances={ch}
             ray.RespectCanCollide=true
             local hit=WS:Raycast(root.Position,Vector3.new(0,-10,0),ray)
+            local groundGap=hit and hit.Distance or math.huge
+            local footGap=math.max(2,h.HipHeight+root.Size.Y*0.5)
+            if segmentPeak-root.Position.Y>=8 and groundGap>footGap+1.5 then
+                local previous=segmentPeak
+                segmentPeak=root.Position.Y
+                h:ChangeState(Enum.HumanoidStateType.Landed)
+                segmentPulse=true
+                segmentResets=segmentResets+1
+                if fallSample then fallSample.resets=(fallSample.resets or 0)+1 end
+                print(string.format("[INXV FALL] Segment %d | %.1f Studs | Zustand %s",segmentResets,previous-root.Position.Y,h:GetState().Name))
+                root.AssemblyLinearVelocity=v
+            end
             local target=hit and -5 or -9
             if v.Y<target then
                 root.AssemblyLinearVelocity=Vector3.new(v.X,target,v.Z)
@@ -2752,11 +2782,12 @@ local criminal={
         bind(RS.PreSimulation,function()
             local ok,err=pcall(descentStep)
             if not ok then
-                clearBrake(); flags.fall=false
+                clearBrake(); clearSegments(); flags.fall=false
+                if controls.fall then controls.fall.Text="NOFALL BETA: AUS"; controls.fall.TextColor3=C.white end
                 warn("[INXV FALL] Physikfehler: "..tostring(err))
             end
         end,pageConnections)
-        bind(player.CharacterRemoving,function() clearBrake() end,pageConnections)
+        bind(player.CharacterRemoving,function() clearBrake(); clearSegments() end,pageConnections)
         local function finishFall(reason)
             local f=fallSample
             fallSample=nil
@@ -2766,8 +2797,8 @@ local criminal={
             if drop<2 or elapsed<0.15 then return end
             local loss=math.max(0,f.health-f.minHealth)
             fallResult=string.format("Fall %.1f Studs | HP-Verlust %.1f",drop,loss)
-            print(string.format("[INXV FALL] %s | Fallhoehe %.1f | Dauer %.2fs | max. Abwaertstempo %.1f | letztes Lufttempo %.1f | HP-Verlust %.1f | HP-Verlust in Luft %.1f",
-                reason,drop,elapsed,f.maxDown,f.lastAirDown,loss,f.airLoss))
+            print(string.format("[INXV FALL] %s | Fallhoehe %.1f | Dauer %.2fs | max. Abwaertstempo %.1f | letztes Lufttempo %.1f | HP-Verlust %.1f | HP-Verlust in Luft %.1f | Segmente %d",
+                reason,drop,elapsed,f.maxDown,f.lastAirDown,loss,f.airLoss,f.resets or 0))
             if loss>0 then
                 warn("[INXV FALL] Fallbremse aktiv, HP-Verlust beobachtet. Schadensursache serverseitig nicht verifizierbar.")
             end
@@ -2780,7 +2811,7 @@ local criminal={
             local v=root.AssemblyLinearVelocity
             local state=h:GetState()
             local air=h.FloorMaterial==Enum.Material.Air and
-                (state==Enum.HumanoidStateType.Freefall or state==Enum.HumanoidStateType.FallingDown or state==Enum.HumanoidStateType.Jumping)
+                (state==Enum.HumanoidStateType.Freefall or state==Enum.HumanoidStateType.FallingDown or state==Enum.HumanoidStateType.Jumping or segmentPulse)
             if air then
                 if fallSample and fallSample.landed then finishFall("Erneut in Luft") end
                 if not fallSample then
@@ -2802,7 +2833,7 @@ local criminal={
                 if now-f.landed>=1.5 then finishFall("Landung") end
             end
         end
-        local names={fall="SOFT LANDING",jump="INF JUMP",npc="NPC ESP",loot="LOOT ESP"}
+        local names={fall="NOFALL BETA",jump="INF JUMP",npc="NPC ESP",loot="LOOT ESP"}
         local function paintFeature(k)
             local btn=controls[k]
             btn.Text=names[k]..": "..(flags[k] and "AN" or "AUS")
@@ -2810,7 +2841,7 @@ local criminal={
         end
         local function setFeature(k)
             flags[k]=not flags[k]
-            if k=="fall" then fallSample=nil; fallResult=nil; clearBrake() end
+            if k=="fall" then fallSample=nil; fallResult=nil; clearBrake(); clearSegments() end
             if k=="jump" then clearHeld(); nextJump=0 end
             if k=="npc" or k=="loot" then
                 if flags[k] then seed() else clearMarks(k); espCount[k]=0 end
@@ -2862,7 +2893,7 @@ local criminal={
             while alive and not dead do
                 if active then refresh() else
                     overlay.Visible=false
-                    status.Text=flags.fall and (fallResult or "Soft Landing aktiv | Schadensschutz unbestätigt") or "Jump: lokale Physik | ESP: 350 Studs"
+                    status.Text=flags.fall and (fallResult or "NoFall Beta | Fallsegmente 8 Studs") or "Jump: lokale Physik | ESP: 350 Studs"
                 end
                 if flags.npc or flags.loot then
                     local now=os.clock()
@@ -2883,7 +2914,7 @@ local criminal={
         return function()
             alive=false; active=false; table.clear(visible)
             for k in pairs(flags) do flags[k]=false end
-            fallSample=nil; clearBrake()
+            fallSample=nil; clearBrake(); clearSegments()
             clearHeld(); clearMarks(); table.clear(candidates)
             pcall(task.cancel,worker)
             if espFolder.Parent then espFolder:Destroy() end
@@ -4189,13 +4220,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 5 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 6 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 5 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 6 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
