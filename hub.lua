@@ -1,4 +1,4 @@
--- Inxv Hub v12.1 Beta | Mobile-first module launcher
+-- Inxv Hub v12.2 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 2 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 2 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2409,121 +2409,148 @@ local desert={
 }
 table.insert(modules,desert)
 local criminal={
-    id="criminal-simulator",title="Criminal Simulator",description="6 externe Hubs",icon="C",
+    id="criminal-simulator",title="Criminal Simulator",description="INXV Loot Assistant",icon="C",
     places={[83048653078891]=true},universe=10769851460,
     build=function(ctx)
-        local body=ctx.body
+        local panel=section(ctx.body)
+        local PPS=game:GetService("ProximityPromptService")
         local alive=true
-        local busy=false
-        local selected=nil
-        local entries={
-            {name="Xain01 Hub",key="Laut Anbieter kostenlos / Keyless",hint="FlyJump / FreeCam / ESP",url=function() return "https://xain01.gg/main.lua" end},
-            {name="NexWorks",key="Key-Status unklar | Verschleiert",hint="Auto Loot / Auto Sell / Loot-Filter",url=function() return "https://raw.githubusercontent.com/WoiiKau/V1-keyless/refs/heads/main/CriminalSimulators" end},
-            {name="Snowy Hub",key="Discord-Key | Mobile laut Anbieter",hint="Auto Loot / Auto Sell / God Mode",url=function() return "https://flowauth.net/v1/ui/a87f00d9adf63658655fcd02ab86a4ef.lua" end},
-            {name="Paragon Hub",key="Discord-Key | Mobile laut Anbieter",hint="Auto Loot / Safes / Upgrades",url=function() return "https://paragondev.net/loader" end},
-            {name="Quant Hub",key="Key | Universal-Loader",hint="Auto Farm / Auto Heist / Auto Sell",url=function() return "https://quanthub-licenses.quanthub-dev.workers.dev/loader.lua" end},
-            {name="Sk8rne Hub",key="Keyless laut Anbieter | Loader fehlt",hint="Auto Farm / Auto Collect / Stamina",source="https://robloxscripts.com/script/sk8rne-hub"}
-        }
-        local panel=section(body)
-        local heading=label(panel,"EXTERNE SCRIPTS",12,4,270,24,13,C.purple,Enum.Font.GothamBold)
-        local warning=label(panel,"Fremdcode ungeprüft | Delta / LABS nicht getestet | Keine automatischen Starts.",12,27,270,32,11,C.muted)
-        warning.TextWrapped=true
-        local status=label(panel,"Wähle einen Hub aus.",12,0,270,28,11,C.cyan)
+        local active=false
+        local visible={}
+        local stats={all=0,loot=0,sell=0}
+        local heading=label(panel,"INXV / CRIMINAL",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
+        local sub=label(panel,"Eigener Loot-Assistent | Keyless | Kein Fremdcode",12,29,270,24,11,C.muted)
+        sub.TextWrapped=true
+        local status=label(panel,"Assistent aus",12,0,270,30,12,C.white)
         status.TextWrapped=true
-        local library=make("ScrollingFrame",panel,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=C.muted,CanvasSize=UDim2.fromOffset(0,0),ScrollingDirection=Enum.ScrollingDirection.Y,ClipsDescendants=true})
-        local cards={}
-        local start
+        local count=label(panel,"Interaktionen: 0 | Loot: 0 | Sell: 0",12,0,270,26,11,C.muted)
+        count.TextWrapped=true
+        local overlay=make("Frame",safe,{
+            Name="CriminalAssistant",AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0.26,0),
+            Size=UDim2.fromOffset(180,88),BackgroundColor3=C.bg,BackgroundTransparency=0.10,
+            BorderSizePixel=0,Visible=false,Active=false,ZIndex=24
+        })
+        corner(overlay,10); stroke(overlay,C.border)
+        local ot=label(overlay,"INXV | LOOT",8,3,164,18,11,C.cyan,Enum.Font.GothamBold)
+        ot.ZIndex=25
+        local target=label(overlay,"Keine sichtbare Interaktion",8,22,164,38,12,C.white)
+        target.TextWrapped=true; target.ZIndex=25
+        local detail=label(overlay,"Loot: 0 | Sell: 0",8,61,164,20,10,C.muted)
+        detail.ZIndex=25
+        local function plain(v)
+            return string.lower(tostring(v or "")):gsub("[%p%c]"," "):gsub("%s+"," "):match("^%s*(.-)%s*$")
+        end
+        local lootActions={["pick up"]=true,pickup=true,collect=true,take=true,loot=true,grab=true,steal=true,
+            ["aufheben"]=true,["einsammeln"]=true,["nehmen"]=true,["stehlen"]=true}
+        local sellActions={sell=true,["sell loot"]=true,["sell all"]=true,["verkaufen"]=true,["beute verkaufen"]=true}
+        local function kind(p)
+            local action=plain(p.ActionText)
+            if lootActions[action] then return "LOOT" end
+            if sellActions[action] then return "SELL" end
+            return "OTHER"
+        end
+        local function position(p)
+            local o=p.Parent
+            if not o then return nil end
+            if o:IsA("Attachment") then return o.WorldPosition end
+            if o:IsA("BasePart") then return o.Position end
+            if o:IsA("Model") then return o:GetPivot().Position end
+            return nil
+        end
+        local function textOf(p)
+            local obj=p.ObjectText
+            if obj=="" and p.Parent then obj=p.Parent.Name end
+            local action=p.ActionText
+            if action=="" then action="Interaktion" end
+            return action.." | "..obj
+        end
+        local toggle
+        local function paint()
+            toggle.Text=active and "LOOT ASSIST: AN" or "LOOT ASSIST: AUS"
+            toggle.TextColor3=active and C.green or C.white
+            overlay.Visible=active and minimized
+            count.Text=string.format("Interaktionen: %d | Loot: %d | Sell: %d",stats.all,stats.loot,stats.sell)
+            detail.Text=string.format("Loot: %d | Sell: %d",stats.loot,stats.sell)
+        end
         local function refresh()
-            for i,q in ipairs(cards) do
-                q.pick.Text=selected==i and "✓ Gewählt" or "Auswählen"
-                q.pick.TextColor3=selected==i and C.cyan or C.white
+            paint()
+            if not active then status.Text="Assistent aus"; return end
+            local ch=player.Character
+            local root=ch and ch:FindFirstChild("HumanoidRootPart")
+            local nearest,dist=nil,math.huge
+            for p in pairs(visible) do
+                if not p.Parent or not p.Enabled or not p:IsDescendantOf(WS) then
+                    visible[p]=nil
+                elseif root then
+                    local pos=position(p)
+                    if pos then
+                        local d=(root.Position-pos).Magnitude
+                        if d<=p.MaxActivationDistance+0.5 and d<dist then nearest=p; dist=d end
+                    end
+                end
             end
-            local entry=selected and entries[selected]
-            start.Text=busy and "Wird geladen ..." or (entry and not entry.url and "Quellenlink kopieren" or "Ausgewählten Hub starten")
-            status.Text=entry and (entry.name..(entry.url and " | Fremdcode: Start bestätigen" or " | Nur Quellenlink verfügbar")) or "Wähle einen Hub aus."
+            if nearest then
+                local tag=kind(nearest)
+                local text=textOf(nearest)
+                target.Text=string.format("%s | %.1f Studs\n%s",tag,dist,text)
+                status.Text=string.format("%s | %.1f Studs | %s",tag,dist,text)
+            else
+                target.Text="Keine sichtbare Interaktion"
+                status.Text="Warte auf sichtbare Spielinteraktion. Bewege dich zum Loot."
+            end
         end
-        for i,entry in ipairs(entries) do
-            local index=i
-            local card=section(library)
-            local name=label(card,entry.name,10,4,180,22,16,C.white,Enum.Font.GothamBold)
-            local key=label(card,entry.key,10,28,180,18,11,C.muted,Enum.Font.GothamMedium)
-            local hint=label(card,entry.hint,10,47,180,25,11,C.muted)
-            hint.TextWrapped=true
-            local pick=ctx.button(card,"Auswählen",0,0,110,44,function()
-                if not busy and alive then selected=index; refresh() end
-            end,pageConnections,C.card)
-            cards[i]={card=card,name=name,key=key,hint=hint,pick=pick}
-        end
-        start=ctx.button(panel,"Ausgewählten Hub starten",0,0,220,46,function()
-            if busy or not selected or not alive or dead then return end
+        bind(PPS.PromptShown,function(p)
+            if alive then visible[p]=true end
+        end,pageConnections)
+        bind(PPS.PromptHidden,function(p)
+            visible[p]=nil
+        end,pageConnections)
+        bind(PPS.PromptTriggered,function(p,who)
+            if not alive or not active or who~=player then return end
+            local k=kind(p)
+            stats.all=stats.all+1
+            if k=="LOOT" then stats.loot=stats.loot+1 elseif k=="SELL" then stats.sell=stats.sell+1 end
+            print(string.format("[INXV CRIMINAL] Interaktion: %s | %s | %s",k,textOf(p),p:GetFullName()))
+            paint()
+        end,pageConnections)
+        toggle=ctx.button(panel,"LOOT ASSIST: AUS",12,0,270,44,function()
             if game.GameId~=10769851460 and game.PlaceId~=83048653078891 then
                 status.Text="Falsches Spiel."; return
             end
-            local entry=entries[selected]
-            if not entry.url then
-                if type(setclipboard)=="function" then
-                    local copied=pcall(setclipboard,entry.source)
-                    status.Text=copied and "Quellenlink kopiert | Kein direkter Loader" or "Kopieren fehlgeschlagen | Log prüfen"
-                else
-                    status.Text="Quellenlink im Log | Kein direkter Loader"
-                end
-                print("[Inxv] "..entry.name.." Quelle: "..entry.source)
-                return
-            end
-            busy=true; refresh()
-            task.spawn(function()
-                local ok,fn=pcall(function()
-                    local source=game:HttpGet(entry.url(),true)
-                    assert(type(source)=="string" and #source>0,"Leere Antwort")
-                    local loaded,err=loadstring(source)
-                    assert(loaded,err)
-                    return loaded
-                end)
-                if not alive or dead then return end
-                busy=false
-                if not ok then
-                    refresh(); status.Text="Laden fehlgeschlagen. Log prüfen."
-                    warn("[Inxv] External "..entry.name..": "..tostring(fn)); return
-                end
-                refresh()
-                if not minimized then toggleMin() end
-                print("[Inxv] User launched unverified external script: "..entry.name)
-                local ran,err=pcall(fn)
-                if not ran then
-                    warn("[Inxv] External "..entry.name..": "..tostring(err))
-                    if alive and not dead then status.Text="Start fehlgeschlagen. Log prüfen." end
-                end
-            end)
-        end,pageConnections,C.purple,C.bg)
-        local back=ctx.button(body,"Bibliothek",0,0,110,46,function()
-            renderHub()
+            active=not active
+            if active and not minimized then toggleMin() end
+            refresh()
+        end,pageConnections,C.card,C.cyan)
+        local reset=ctx.button(panel,"Zähler zurücksetzen",12,0,120,36,function()
+            stats={all=0,loot=0,sell=0}
+            refresh()
         end,pageConnections,C.card)
+        local back=ctx.button(panel,"Bibliothek",12,0,120,36,function() renderHub() end,pageConnections,C.card)
+        reset.TextSize=11; back.TextSize=12
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
-            rect(heading,12,4,w-24,22)
-            rect(warning,12,26,w-24,wide and 24 or 32)
-            local top=wide and 54 or 66
-            local listW=w-24
-            rect(library,12,top,listW,math.max(40,h-top-60))
-            local cols=wide and 2 or 1
-            local cw=(listW-8-(cols-1)*8)/cols
-            local ch=wide and 110 or 126
-            for i,q in ipairs(cards) do
-                local x=((i-1)%cols)*(cw+8)
-                local y=math.floor((i-1)/cols)*(ch+8)
-                rect(q.card,x,y,cw,ch)
-                rect(q.name,10,4,cw-20,22); rect(q.key,10,27,cw-20,18)
-                rect(q.hint,10,46,cw-20,wide and 18 or 28)
-                rect(q.pick,10,ch-42,cw-20,36)
-            end
-            library.CanvasSize=UDim2.fromOffset(0,math.ceil(#cards/cols)*(ch+8))
-            rect(status,12,h-55,w-24,18)
-            local backW=wide and 112 or 95
-            rect(start,12,h-37,w-30-backW,34)
-            rect(back,w-12-backW,h-37,backW,34)
+            rect(heading,12,4,w-24,24)
+            rect(sub,12,29,w-24,26)
+            rect(toggle,12,62,w-24,44)
+            rect(status,12,110,w-24,40)
+            rect(count,12,151,w-24,25)
+            local half=(w-32)/2
+            rect(reset,12,h-40,half,34)
+            rect(back,20+half,h-40,half,34)
         end
         fit()
-        return function() alive=false end
+        paint()
+        local worker=task.spawn(function()
+            while alive and not dead do
+                if active then refresh() else overlay.Visible=false end
+                task.wait(0.20)
+            end
+        end)
+        return function()
+            alive=false; active=false; table.clear(visible)
+            pcall(task.cancel,worker)
+            if overlay.Parent then overlay:Destroy() end
+        end
     end
 }
 table.insert(modules,criminal)
@@ -3823,13 +3850,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 1 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 2 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 1 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 2 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
