@@ -1,4 +1,4 @@
--- Inxv Hub v12.2 Beta | Mobile-first module launcher
+-- Inxv Hub v12.3 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 2 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 2 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2409,7 +2409,7 @@ local desert={
 }
 table.insert(modules,desert)
 local criminal={
-    id="criminal-simulator",title="Criminal Simulator",description="INXV Loot Assistant",icon="C",
+    id="criminal-simulator",title="Criminal Simulator",description="NoFall / Inf Jump / ESP",icon="C",
     places={[83048653078891]=true},universe=10769851460,
     build=function(ctx)
         local panel=section(ctx.body)
@@ -2419,7 +2419,7 @@ local criminal={
         local visible={}
         local stats={all=0,loot=0,sell=0}
         local heading=label(panel,"INXV / CRIMINAL",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
-        local sub=label(panel,"Eigener Loot-Assistent | Keyless | Kein Fremdcode",12,29,270,24,11,C.muted)
+        local sub=label(panel,"Keyless | Eigener Code | Mobile",12,29,270,24,11,C.muted)
         sub.TextWrapped=true
         local status=label(panel,"Assistent aus",12,0,270,30,12,C.white)
         status.TextWrapped=true
@@ -2521,34 +2521,273 @@ local criminal={
             if active and not minimized then toggleMin() end
             refresh()
         end,pageConnections,C.card,C.cyan)
-        local reset=ctx.button(panel,"Zähler zurücksetzen",12,0,120,36,function()
-            stats={all=0,loot=0,sell=0}
-            refresh()
-        end,pageConnections,C.card)
+        local RS=game:GetService("RunService")
+        local CS=game:GetService("CollectionService")
+        local flags={fall=false,jump=false,npc=false,loot=false}
+        local controls={}
+        local candidates={}
+        local marks={}
+        local held={}
+        local nextJump=0
+        local scanned=false
+        local espCount={npc=0,loot=0}
+        local espFolder=make("Folder",gui,{Name="CriminalESP"})
+        local npcColor=Color3.fromRGB(255,123,110)
+        local lootColor=Color3.fromRGB(98,239,177)
+        local jumpPad=make("TextButton",safe,{
+            Name="CriminalHoldJump",AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-96,1,-108),
+            Size=UDim2.fromOffset(76,76),BackgroundColor3=C.card,BackgroundTransparency=0.15,
+            BorderSizePixel=0,Text="↑\nJUMP",TextColor3=C.cyan,TextSize=15,
+            Font=Enum.Font.GothamBold,AutoButtonColor=false,Visible=false,ZIndex=27
+        })
+        corner(jumpPad,38); stroke(jumpPad,C.cyan,1.5)
+        local function character()
+            local ch=player.Character
+            local h=ch and ch:FindFirstChildOfClass("Humanoid")
+            local root=h and (h.RootPart or ch:FindFirstChild("HumanoidRootPart"))
+            if not h or h.Health<=0 or h.SeatPart or not root or not root:IsA("BasePart") or root.Anchored then return nil end
+            return ch,h,root
+        end
+        local function canControl()
+            if not minimized or GS.MenuIsOpen or UIS:GetFocusedTextBox() then return false end
+            local ok,open=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
+            return not (ok and open)
+        end
+        local function doJump()
+            if not alive or dead or not flags.jump or not canControl() then return end
+            local now=os.clock()
+            if now<nextJump then return end
+            local ch,h,root=character()
+            if not root then return end
+            local state=h:GetState()
+            if state==Enum.HumanoidStateType.Swimming or state==Enum.HumanoidStateType.Climbing or state==Enum.HumanoidStateType.Seated then return end
+            nextJump=now+0.16
+            local speed=h.UseJumpPower and h.JumpPower or math.sqrt(2*WS.Gravity*math.max(h.JumpHeight,0))
+            speed=math.clamp(speed,40,65)
+            h:ChangeState(Enum.HumanoidStateType.Jumping)
+            local v=root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity=Vector3.new(v.X,math.max(v.Y,speed),v.Z)
+        end
+        local function clearHeld()
+            table.clear(held)
+        end
+        bind(jumpPad.InputBegan,function(input)
+            if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then
+                held[input]=true; doJump()
+            end
+        end,pageConnections)
+        bind(UIS.InputBegan,function(input,processed)
+            if not flags.jump or not canControl() then return end
+            if input.KeyCode==Enum.KeyCode.Space and not processed then held[input]=true; doJump(); return end
+            if input.UserInputType~=Enum.UserInputType.Touch then return end
+            local touchGui=pg:FindFirstChild("TouchGui")
+            if not touchGui then return end
+            local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(input.Position.X,input.Position.Y) end)
+            if not ok then return end
+            for _,obj in ipairs(objects) do
+                local item=obj
+                while item and item~=touchGui do
+                    if item.Name=="JumpButton" and item:IsDescendantOf(touchGui) and item:IsA("GuiObject") and item.Visible then
+                        held[input]=true; doJump(); return
+                    end
+                    item=item.Parent
+                end
+            end
+        end,pageConnections)
+        bind(UIS.InputEnded,function(input) held[input]=nil end,pageConnections)
+        bind(UIS.JumpRequest,doJump,pageConnections)
+        bind(UIS.WindowFocusReleased,clearHeld,pageConnections)
+        bind(player.CharacterAdded,function() clearHeld(); nextJump=0 end,pageConnections)
+        local function candidate(o)
+            if o:IsA("Humanoid") or o:IsA("ProximityPrompt") or o:IsA("Tool") then candidates[o]=true end
+        end
+        local function seed()
+            if scanned then return end
+            scanned=true
+            for _,o in ipairs(WS:GetDescendants()) do candidate(o) end
+        end
+        bind(WS.DescendantAdded,function(o)
+            if scanned then candidate(o) end
+        end,pageConnections)
+        bind(WS.DescendantRemoving,function(o) candidates[o]=nil end,pageConnections)
+        local function anchor(o)
+            if o:IsA("BasePart") then return o end
+            if o:IsA("Attachment") and o.Parent and o.Parent:IsA("BasePart") then return o.Parent end
+            if o:IsA("Model") then
+                return o:FindFirstChild("HumanoidRootPart") or o:FindFirstChild("Head") or o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart",true)
+            end
+            if o:IsA("Tool") then return o:FindFirstChild("Handle") or o:FindFirstChildWhichIsA("BasePart",true) end
+            return nil
+        end
+        local function clearMarks(which)
+            for o,v in pairs(marks) do
+                if not which or v.kind==which then
+                    v.highlight:Destroy(); v.billboard:Destroy(); marks[o]=nil
+                end
+            end
+        end
+        local function addMark(o,e)
+            local color=e.kind=="npc" and npcColor or lootColor
+            local hi=make("Highlight",espFolder,{
+                Adornee=o:IsA("Tool") and e.part or o,DepthMode=Enum.HighlightDepthMode.AlwaysOnTop,
+                FillColor=color,OutlineColor=color,FillTransparency=0.83,OutlineTransparency=0.08
+            })
+            local bb=make("BillboardGui",espFolder,{
+                Adornee=e.part,AlwaysOnTop=true,Size=UDim2.fromOffset(155,35),
+                StudsOffsetWorldSpace=Vector3.new(0,e.kind=="npc" and 3.2 or 1.8,0),MaxDistance=350
+            })
+            local text=make("TextLabel",bb,{
+                Size=UDim2.fromScale(1,1),BackgroundTransparency=1,TextColor3=color,TextStrokeTransparency=0.3,
+                TextSize=12,Font=Enum.Font.GothamBold,TextWrapped=true
+            })
+            marks[o]={highlight=hi,billboard=bb,text=text,kind=e.kind}
+            return marks[o]
+        end
+        local function espRefresh()
+            if not flags.npc and not flags.loot then return end
+            seed()
+            local ch=player.Character
+            local root=ch and ch:FindFirstChild("HumanoidRootPart")
+            local camera=WS.CurrentCamera
+            local origin=root and root.Position or (camera and camera.CFrame.Position)
+            if not origin then clearMarks(); return end
+            local found={}
+            local function offer(o,part,category,name)
+                if not o or not part or not part:IsA("BasePart") or not o:IsDescendantOf(WS) or (ch and o:IsDescendantOf(ch)) then return end
+                local model=part:FindFirstAncestorOfClass("Model")
+                if model and Players:GetPlayerFromCharacter(model) then return end
+                if category=="loot" and model and model:FindFirstChildOfClass("Humanoid") then return end
+                local d=(part.Position-origin).Magnitude
+                if d>350 then return end
+                if not found[o] or category=="npc" then found[o]={part=part,kind=category,name=name,d=d} end
+            end
+            for o in pairs(candidates) do
+                if not o.Parent or not o:IsDescendantOf(WS) then candidates[o]=nil
+                elseif flags.npc and o:IsA("Humanoid") and o.Health>0 then
+                    local model=o.Parent
+                    if model:IsA("Model") and model~=ch and not Players:GetPlayerFromCharacter(model) then
+                        offer(model,anchor(model),"npc",model.Name)
+                    end
+                elseif flags.loot and o:IsA("ProximityPrompt") and o.Enabled and kind(o)=="LOOT" then
+                    local host=o.Parent
+                    local part=anchor(host)
+                    if part then
+                        local name=o.ObjectText~="" and o.ObjectText or part.Name
+                        offer(host:IsA("Attachment") and part or host,part,"loot",name)
+                    end
+                elseif flags.loot and o:IsA("Tool") then
+                    offer(o,anchor(o),"loot",o.Name)
+                end
+            end
+            if flags.loot then
+                for _,tag in ipairs({"Loot","Collectible","Pickup","LootItem"}) do
+                    for _,o in ipairs(CS:GetTagged(tag)) do
+                        if o:IsA("Model") or o:IsA("BasePart") or o:IsA("Tool") then offer(o,anchor(o),"loot",o.Name) end
+                    end
+                end
+            end
+            local list={}
+            for o,e in pairs(found) do list[#list+1]={o=o,e=e} end
+            table.sort(list,function(x,y) return x.e.d<y.e.d end)
+            local keep={}
+            espCount.npc=0; espCount.loot=0
+            for i=1,math.min(60,#list) do
+                local o,e=list[i].o,list[i].e
+                keep[o]=true
+                local v=marks[o]
+                if v and v.kind~=e.kind then v.highlight:Destroy(); v.billboard:Destroy(); marks[o]=nil; v=nil end
+                v=v or addMark(o,e)
+                v.billboard.Adornee=e.part
+                v.text.Text=string.format("%s | %s\n%.0f Studs",e.kind=="npc" and "NPC" or "LOOT",e.name,e.d)
+                espCount[e.kind]=espCount[e.kind]+1
+            end
+            for o,v in pairs(marks) do
+                if not keep[o] then v.highlight:Destroy(); v.billboard:Destroy(); marks[o]=nil end
+            end
+        end
+        local names={fall="NO FALL",jump="INF JUMP",npc="NPC ESP",loot="LOOT ESP"}
+        local function paintFeature(k)
+            local btn=controls[k]
+            btn.Text=names[k]..": "..(flags[k] and "AN" or "AUS")
+            btn.TextColor3=flags[k] and C.green or C.white
+        end
+        local function setFeature(k)
+            flags[k]=not flags[k]
+            if k=="jump" then clearHeld(); nextJump=0 end
+            if k=="npc" or k=="loot" then
+                if flags[k] then seed() else clearMarks(k); espCount[k]=0 end
+            end
+            paintFeature(k)
+            print("[INXV CRIMINAL] "..names[k]..": "..(flags[k] and "AN" or "AUS"))
+            -- Keep the menu open so several switches can be selected before minimizing.
+        end
+        for _,k in ipairs({"fall","jump","npc","loot"}) do
+            local key=k
+            controls[key]=ctx.button(panel,names[key]..": AUS",12,0,120,38,function() setFeature(key) end,pageConnections,C.card)
+            controls[key].TextSize=12
+        end
+        local nextEsp=0
+        bind(RS.Heartbeat,function()
+            if not alive or dead then return end
+            jumpPad.Visible=flags.jump and minimized
+            if not canControl() then clearHeld(); return end
+            if flags.jump and next(held) then doJump() end
+            if flags.fall then
+                local ch,h,root=character()
+                if root then
+                    local state=h:GetState()
+                    if state==Enum.HumanoidStateType.Freefall or state==Enum.HumanoidStateType.FallingDown then
+                        local v=root.AssemblyLinearVelocity
+                        if v.Y< -24 then root.AssemblyLinearVelocity=Vector3.new(v.X,-24,v.Z) end
+                    end
+                end
+            end
+        end,pageConnections)
         local back=ctx.button(panel,"Bibliothek",12,0,120,36,function() renderHub() end,pageConnections,C.card)
-        reset.TextSize=11; back.TextSize=12
+        back.TextSize=12
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-24,24)
-            rect(sub,12,29,w-24,26)
-            rect(toggle,12,62,w-24,44)
-            rect(status,12,110,w-24,40)
-            rect(count,12,151,w-24,25)
+            rect(sub,12,29,w-24,22)
             local half=(w-32)/2
-            rect(reset,12,h-40,half,34)
-            rect(back,20+half,h-40,half,34)
+            rect(controls.fall,12,55,half,36)
+            rect(controls.jump,20+half,55,half,36)
+            rect(controls.npc,12,98,half,36)
+            rect(controls.loot,20+half,98,half,36)
+            rect(toggle,12,141,half,30)
+            toggle.TextSize=11
+            rect(back,20+half,141,half,30)
+            rect(status,12,175,w-24,22)
+            rect(count,12,198,w-24,22)
         end
         fit()
         paint()
         local worker=task.spawn(function()
             while alive and not dead do
-                if active then refresh() else overlay.Visible=false end
+                if active then refresh() else overlay.Visible=false; status.Text="NoFall / Jump: lokale Physik | ESP: 350 Studs" end
+                if flags.npc or flags.loot then
+                    local now=os.clock()
+                    if now>=nextEsp then
+                        nextEsp=now+0.5
+                        local ok,err=pcall(espRefresh)
+                        if not ok then
+                            flags.npc=false; flags.loot=false; clearMarks()
+                            paintFeature("npc"); paintFeature("loot")
+                            warn("[INXV CRIMINAL ESP] "..tostring(err))
+                        end
+                    end
+                end
+                if not active then count.Text=string.format("NPC: %d | Loot: %d",espCount.npc,espCount.loot) end
                 task.wait(0.20)
             end
         end)
         return function()
             alive=false; active=false; table.clear(visible)
+            for k in pairs(flags) do flags[k]=false end
+            clearHeld(); clearMarks(); table.clear(candidates)
             pcall(task.cancel,worker)
+            if espFolder.Parent then espFolder:Destroy() end
+            if jumpPad.Parent then jumpPad:Destroy() end
             if overlay.Parent then overlay:Destroy() end
         end
     end
@@ -3850,13 +4089,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 2 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 3 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 2 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 3 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
