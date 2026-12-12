@@ -1,4 +1,4 @@
--- Inxv Hub v9.5 Beta | Mobile-first module launcher
+-- Inxv Hub v9.6 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2507,12 +2507,14 @@ local criminal={
 }
 table.insert(modules,criminal)
 local upgradeKill={
-    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="Eigene KillAura / Dauerschlag",icon="K",
+    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="KillAura / TP Lock",icon="K",
     places={[111681148421900]=true},universe=10776896401,
     build=function(ctx)
         local panel=section(ctx.body)
         local alive=true
         local enabled=false
+        local followEnabled=false
+        local setFollow
         local radius=20
         local interval=1/20
         local scanInterval=0.20
@@ -2569,6 +2571,7 @@ local upgradeKill={
         local function setAura(v)
             if v and learning then status.Text="Touch-Auswahl zuerst abschließen."; return end
             if v and diagnosing then status.Text="Diagnose erst beenden."; return end
+            if v and followEnabled then setFollow(false) end
             enabled=v
             epoch=epoch+1
             releaseTool()
@@ -2718,6 +2721,7 @@ local upgradeKill={
             print("[INXV DIAG] Angriffstaste: "..(attack and attack:GetFullName() or "keine eindeutige erkannt"))
         end
         local function startDiagnostic()
+            if followEnabled then setFollow(false) end
             if diagnosing then clearDiagnostic(); status.Text="Diagnose beendet | Log öffnen."; return end
             learning=false; learnEpoch=learnEpoch+1
             if touchBtn then touchBtn.Text=touchPoint and not lockControl and "TOUCH: BEREIT" or "TOUCH LERNEN" end
@@ -2830,6 +2834,7 @@ local upgradeKill={
             lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN"
         end
         local function learnTouch(mode)
+            if followEnabled then setFollow(false) end
             if diagnosing then clearDiagnostic() end
             if learning then
                 learning=false; learnEpoch=learnEpoch+1
@@ -2936,17 +2941,156 @@ local upgradeKill={
         lockBtn.TextSize=11
         diagBtn=ctx.button(panel,"DIAGNOSE: AUS",12,0,130,44,startDiagnostic,pageConnections,C.card)
         diagBtn.TextSize=12
+        -- Standalone screen toggle; TP mode never sends attack input.
+        local followRange=10
+        local behindDistance=3
+        local followRoot=nil
+        local followDestination=nil
+        local followTime=0
+        local modelCache={}
+        local tpIcon=make("TextButton",safe,{
+            Name="TPLockIcon",AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-14,0.40,0),
+            Size=UDim2.fromOffset(48,48),BackgroundColor3=C.card,BorderSizePixel=0,
+            AutoButtonColor=false,Text="",ZIndex=24
+        })
+        corner(tpIcon,24)
+        local tpStroke=stroke(tpIcon,C.muted,1.5)
+        local targetCircle=make("Frame",tpIcon,{
+            AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.44),
+            Size=UDim2.fromOffset(18,18),BackgroundTransparency=1,ZIndex=25
+        })
+        corner(targetCircle,9)
+        local targetStroke=stroke(targetCircle,C.white,1.8)
+        local targetDot=make("Frame",targetCircle,{
+            AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+            Size=UDim2.fromOffset(5,5),BackgroundColor3=C.white,BorderSizePixel=0,ZIndex=26
+        })
+        corner(targetDot,3)
+        local tpText=label(tpIcon,"TP",0,30,48,13,9,C.white,Enum.Font.GothamBold)
+        tpText.TextXAlignment=Enum.TextXAlignment.Center; tpText.ZIndex=26
+        local followButton
+        local function paintTP(acquired)
+            if not tpIcon.Parent then return end
+            local tint=followEnabled and (acquired and C.green or C.cyan) or C.muted
+            tpIcon.BackgroundColor3=followEnabled and Color3.fromRGB(25,65,57) or C.card
+            tpStroke.Color=tint; targetStroke.Color=tint; targetDot.BackgroundColor3=tint; tpText.TextColor3=tint
+            if followButton then followButton.Text=followEnabled and "TP LOCK: AN" or "TP LOCK: AUS" end
+        end
+        setFollow=function(v,reason)
+            if v and (learning or diagnosing) then status.Text="Diagnose / Lernen zuerst beenden."; return end
+            if v and enabled then setAura(false) end
+            followEnabled=v
+            followRoot=nil; followDestination=nil; followTime=0
+            paintTP(false)
+            status.Text=reason or (v and "TP Lock aktiv | 10 Studs | manuell schlagen" or "TP Lock aus")
+            if v and not minimized then toggleMin() end
+        end
+        bind(tpIcon.Activated,function() if alive and not dead then setFollow(not followEnabled) end end,pageConnections)
+        followButton=ctx.button(panel,"TP LOCK: AUS",12,0,100,40,function() setFollow(not followEnabled) end,pageConnections,C.card)
+        followButton.TextSize=11
+        local function rootOf(model)
+            if not model or not model:IsA("Model") or not model:IsDescendantOf(WS) then return nil end
+            local h=model:FindFirstChildOfClass("Humanoid")
+            if h and h.Health<=0 then return nil end
+            local r=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                or model:FindFirstChild("RootPart") or model:FindFirstChild("Root")
+                or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+            if r and r:IsA("BasePart") and r:IsDescendantOf(model) then return r,h end
+        end
+        local function ownedModel(model,p)
+            if not model or not model:IsA("Model") then return false end
+            if model==p.Character then return true end
+            if Players:GetPlayerFromCharacter(model) then return false end
+            local owner=model:GetAttribute("UserId") or model:GetAttribute("OwnerUserId") or model:GetAttribute("PlayerUserId")
+            if owner~=nil then return tonumber(owner)==p.UserId end
+            return model.Name==p.Name
+        end
+        local lastModelScan=0
+        local function refreshModels()
+            if os.clock()<lastModelScan then return end
+            lastModelScan=os.clock()+1
+            local byName,byId={},{}
+            for _,p in ipairs(Players:GetPlayers()) do byName[p.Name]=p; byId[p.UserId]=p end
+            table.clear(modelCache)
+            for _,m in ipairs(WS:GetDescendants()) do
+                if m:IsA("Model") then
+                    local owner=m:GetAttribute("UserId") or m:GetAttribute("OwnerUserId") or m:GetAttribute("PlayerUserId")
+                    local p=owner~=nil and byId[tonumber(owner)] or byName[m.Name]
+                    if p and ownedModel(m,p) and rootOf(m) and not modelCache[p] then modelCache[p]=m end
+                end
+            end
+        end
+        local function resolvePlayer(p)
+            local c=p.Character
+            local r,h=rootOf(c)
+            if r then return c,r,h end
+            refreshModels()
+            c=modelCache[p]
+            if ownedModel(c,p) then
+                r,h=rootOf(c)
+                if r then return c,r,h end
+            end
+        end
+        local function followStep()
+            local c,r,h=resolvePlayer(player)
+            if not c or not r then paintTP(false); status.Text="TP Lock | eigenes Spielermodell fehlt"; return end
+            if r.Anchored or (h and h.SeatPart) then paintTP(false); return end
+            if followDestination and followRoot==r then
+                local elapsed=os.clock()-followTime
+                if elapsed<0.7 and (r.Position-followDestination).Magnitude>7 then
+                    setFollow(false,"TP Lock aus | Position vom Spiel geändert")
+                    return
+                end
+            end
+            local closest,closestRoot,closestPlayer=nil,nil,nil
+            local best=followRange+0.001
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p~=player then
+                    local m,tr=resolvePlayer(p)
+                    if m and tr and m~=c and not m:FindFirstChildOfClass("ForceField") then
+                        local d=(tr.Position-r.Position).Magnitude
+                        if d<best then best=d; closest=m; closestRoot=tr; closestPlayer=p end
+                    end
+                end
+            end
+            if not closestRoot then
+                followDestination=nil; followRoot=nil
+                paintTP(false); status.Text="TP Lock | kein Spieler innerhalb 10 Studs"; return
+            end
+            local look=closestRoot.CFrame.LookVector
+            local flat=Vector3.new(look.X,0,look.Z)
+            if flat.Magnitude<0.001 then return end
+            flat=flat.Unit
+            local dest=closestRoot.Position-flat*behindDistance
+            local delta=dest-r.Position
+            if delta.Magnitude>followRange+behindDistance then return end
+            local ray=RaycastParams.new()
+            ray.FilterType=Enum.RaycastFilterType.Exclude
+            ray.FilterDescendantsInstances={c,closest}
+            if WS:Raycast(r.Position,delta,ray) then
+                paintTP(false); status.Text="TP Lock | Weg blockiert"; return
+            end
+            if delta.Magnitude>0.6 then
+                local desired=CFrame.lookAt(dest,dest+flat)
+                c:PivotTo(desired*r.CFrame:ToObjectSpace(c:GetPivot()))
+                followRoot=r; followDestination=dest; followTime=os.clock()
+            end
+            paintTP(true)
+            status.Text="TP Lock | "..closestPlayer.Name.." | manuell schlagen"
+        end
         local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
+        paintTP(false)
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-24,24)
             rect(note,12,30,w-24,36)
             if wide then
-                local quarter=(w-48)/4
+                local quarter=(w-56)/5
                 rect(auraBtn,12,70,quarter,44)
                 rect(lockBtn,20+quarter,70,quarter,44)
                 rect(touchBtn,28+2*quarter,70,quarter,44)
                 rect(diagBtn,36+3*quarter,70,quarter,44)
+                rect(followButton,44+4*quarter,70,quarter,44)
                 rect(status,12,117,w-24,30)
                 rect(count,12,148,w-24,20)
             else
@@ -2955,8 +3099,9 @@ local upgradeKill={
                 rect(lockBtn,20+half,70,half,44)
                 rect(touchBtn,12,122,half,44)
                 rect(diagBtn,20+half,122,half,44)
-                rect(status,12,174,w-24,30)
-                rect(count,12,208,w-24,20)
+                rect(followButton,12,174,w-24,44)
+                rect(status,12,224,w-24,30)
+                rect(count,12,258,w-24,20)
             end
             auraBtn.TextSize=11; diagBtn.TextSize=10
             rect(back,12,h-46,w-24,40)
@@ -2965,7 +3110,13 @@ local upgradeKill={
         local worker=task.spawn(function()
             while alive and not dead do
                 local started=os.clock()
-                if diagnosing then
+                if followEnabled then
+                    local ok,err=pcall(followStep)
+                    if not ok then
+                        setFollow(false,"TP Lock Fehler | Log prüfen")
+                        warn("[Inxv TP Lock] "..tostring(err))
+                    end
+                elseif diagnosing then
                     local c=player.Character
                     local root=c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
                     watchTool(c and c:FindFirstChildOfClass("Tool"))
@@ -3054,6 +3205,8 @@ local upgradeKill={
         end)
         return function()
             alive=false; enabled=false; epoch=epoch+1
+            followEnabled=false
+            if tpIcon.Parent then tpIcon:Destroy() end
             learning=false; learnEpoch=learnEpoch+1
             clearDiagnostic()
             releaseTool()
@@ -3601,13 +3754,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 5 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 6 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 5 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 6 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
