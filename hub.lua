@@ -1,4 +1,4 @@
--- Inxv Hub v11.2 Beta | Mobile-first module launcher
+-- Inxv Hub v11.3 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 1 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 1 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2594,29 +2594,73 @@ local upgradeKill={
             local view=currentView()
             return p.X>=0 and p.X<=view.X*0.44 and p.Y>=view.Y*0.42 and p.Y<=view.Y and menuClear()
         end
+        local function effectiveGui(o)
+            local item=o
+            while item and item~=pg do
+                if item:IsA("GuiObject") then
+                    if not item.Visible then return false end
+                elseif item:IsA("ScreenGui") and not item.Enabled then return false end
+                item=item.Parent
+            end
+            return item==pg
+        end
+        local function namedJoystick(item)
+            local n=norm(item.Name)
+            return n:find("thumbstick",1,true)~=nil or n:find("joystick",1,true)~=nil
+        end
         local function joystickSafe(p)
             if not joystickPoint(p) then return false,"Bereich / Menü" end
             local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
             if not ok then return false,"GUI-Abfrage fehlgeschlagen" end
+            -- Ignore invisible entries and inactive decorations. Check the first
+            -- actual interactive surface rather than unrelated entries behind it.
             for _,obj in ipairs(objects) do
-                if obj:IsDescendantOf(gui) then
-                    -- The transparent, inactive full-screen SafeViewport is not an input blocker.
-                    if obj:IsDescendantOf(shell) or obj:IsA("GuiButton") or obj:IsA("TextBox") or obj.Active then
-                        return false,"Hub-Steuerung: "..obj.Name
-                    end
-                else
-                    local item=obj
-                    while item and item~=pg do
-                        local name=norm(item.Name)
-                        if name:find("shop",1,true) or name:find("purchase",1,true) or name:find("robux",1,true) or name:find("claim",1,true) or name:find("buy",1,true) then return false,"Menü: "..item.Name end
-                        if item:IsA("GuiButton") or item:IsA("TextBox") then
-                            if not (name:find("joystick",1,true) or name:find("thumbstick",1,true) or name:find("move",1,true)) then return false,"Taste: "..item.Name end
+                if effectiveGui(obj) then
+                    if obj:IsDescendantOf(gui) then
+                        if obj:IsDescendantOf(shell) or obj:IsA("GuiButton") or obj:IsA("TextBox") or obj.Active then
+                            return false,"Hub-Steuerung: "..obj.Name
                         end
-                        item=item.Parent
+                    else
+                        local item=obj
+                        while item and item~=pg do
+                            if item:IsA("GuiObject") then
+                                local n=norm(item.Name)
+                                if namedJoystick(item) then return true,"Joystick: "..item.Name end
+                                if item:IsA("GuiButton") or item:IsA("TextBox") then
+                                    if not item.Interactable then break end
+                                    return false,"Taste: "..item:GetFullName()
+                                end
+                                if item.Active then
+                                    if n:find("shop",1,true) or n:find("purchase",1,true) or n:find("robux",1,true) or n:find("claim",1,true) or n:find("buy",1,true) then
+                                        return false,"Menü: "..item:GetFullName()
+                                    end
+                                    break
+                                end
+                            end
+                            item=item.Parent
+                        end
                     end
                 end
             end
             return true
+        end
+        local function locateJoystick()
+            local touch=pg:FindFirstChild("TouchGui")
+            if not touch then return nil end
+            local view=currentView()
+            for _,o in ipairs(touch:GetDescendants()) do
+                if o:IsA("GuiObject") and effectiveGui(o) and namedJoystick(o) then
+                    local pos,size=o.AbsolutePosition,o.AbsoluteSize
+                    if size.X>=24 and size.Y>=24 then
+                        local p=pos+size*0.5
+                        if joystickSafe(p) then
+                            local radius=math.clamp(math.min(size.X,size.Y)*0.25,24,math.max(24,math.min(70,view.Y*0.18)))
+                            return p,radius
+                        end
+                    end
+                end
+            end
+            return nil
         end
         local function rootOf(model)
             if not model or not model:IsA("Model") or not model:IsDescendantOf(WS) then return nil end
@@ -2781,6 +2825,13 @@ local upgradeKill={
             if not v then
                 auto.paint(); status.Text="Auto Play aus"; return
             end
+            if v and (not followOrigin or currentView()~=followView) then
+                local point,rad=locateJoystick()
+                if point then
+                    followOrigin=point; followRadius=rad; followView=currentView()
+                    print("[INXV AUTOPLAY] Standard-Joystick automatisch erkannt")
+                end
+            end
             if not auto.control() then
                 auto.pending="attack"
                 auto.paint()
@@ -2791,7 +2842,7 @@ local upgradeKill={
                 auto.pending="joystick"
                 auto.paint()
                 if not minimized then toggleMin() end
-                auto.report("Joystick ziehen","Linken Joystick einmal normal ziehen und loslassen.")
+                auto.report("Joystick ziehen","Auf freier Fläche links unten ziehen, nicht auf einer Menü-Taste.")
             else
                 auto.active=true
                 auto.tries=0; auto.changes=0; auto.blocked={}
@@ -2830,7 +2881,10 @@ local upgradeKill={
             local p=Vector2.new(input.Position.X,input.Position.Y)
             local valid,why=joystickSafe(p)
             if not valid then
-                if joystickPoint(p) then print("[INXV AUTOPLAY] Joystick blockiert: "..tostring(why)) end
+                if joystickPoint(p) then
+                    auto.hint.Text="Freie Fläche links ziehen"
+                    print(string.format("[INXV AUTOPLAY] Joystick blockiert: %s | X %.0f Y %.0f",tostring(why),p.X,p.Y))
+                end
                 return
             end
             followLearnInput=input; followLearnStart=p; followLearnMax=0
@@ -3614,13 +3668,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 2 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 3 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 2 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 3 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
