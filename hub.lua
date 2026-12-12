@@ -1,4 +1,4 @@
--- Inxv Hub v10.0 Beta | Mobile-first module launcher
+-- Inxv Hub v10.1 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 0 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 0 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2507,13 +2507,14 @@ local criminal={
 }
 table.insert(modules,criminal)
 local upgradeKill={
-    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="KillAura / TP Lock",icon="K",
+    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="KillAura / Follow Lock",icon="K",
     places={[111681148421900]=true},universe=10776896401,
     build=function(ctx)
         local panel=section(ctx.body)
         local alive=true
         local enabled=false
         local followEnabled=false
+        local followLearning=false
         local setFollow
         local movementProbe=false
         local stopMovementProbe
@@ -2574,7 +2575,7 @@ local upgradeKill={
             if v and movementProbe then stopMovementProbe(false) end
             if v and learning then status.Text="Touch-Auswahl zuerst abschließen."; return end
             if v and diagnosing then status.Text="Diagnose erst beenden."; return end
-            if v and followEnabled then setFollow(false) end
+            if v and (followEnabled or followLearning) then setFollow(false) end
             enabled=v
             epoch=epoch+1
             releaseTool()
@@ -2725,7 +2726,7 @@ local upgradeKill={
         end
         local function startDiagnostic()
             if movementProbe then stopMovementProbe(false) end
-            if followEnabled then setFollow(false) end
+            if followEnabled or followLearning then setFollow(false) end
             if diagnosing then clearDiagnostic(); status.Text="Diagnose beendet | Log öffnen."; return end
             learning=false; learnEpoch=learnEpoch+1
             if touchBtn then touchBtn.Text=touchPoint and not lockControl and "TOUCH: BEREIT" or "TOUCH LERNEN" end
@@ -2839,7 +2840,7 @@ local upgradeKill={
         end
         local function learnTouch(mode)
             if movementProbe then stopMovementProbe(false) end
-            if followEnabled then setFollow(false) end
+            if followEnabled or followLearning then setFollow(false) end
             if diagnosing then clearDiagnostic() end
             if learning then
                 learning=false; learnEpoch=learnEpoch+1
@@ -2946,13 +2947,21 @@ local upgradeKill={
         lockBtn.TextSize=11
         diagBtn=ctx.button(panel,"DIAGNOSE: AUS",12,0,130,44,startDiagnostic,pageConnections,C.card)
         diagBtn.TextSize=12
-        -- Standalone screen toggle; TP mode never sends attack input.
+        -- Standalone movement toggle; no direct position or attack writes.
         local followRange=10
         local behindDistance=3
-        local followRoot=nil
-        local followDestination=nil
-        local followTime=0
-        local followPending=nil
+        local followOrigin,followView,followRadius=nil,nil,nil
+        local followLearnInput,followLearnStart,followLearnMax=nil,nil,0
+        local followLearnToken=0
+        local moveService,moveHeld,moveLast=nil,false,nil
+        local moveTouchId=987655
+        local progressPos,progressTime=nil,0
+        local function releaseMove()
+            if moveHeld and moveService and moveLast then
+                pcall(function() moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.End.Value,moveLast.X,moveLast.Y) end)
+            end
+            moveHeld=false; moveLast=nil; progressPos=nil; progressTime=0
+        end
         local lastFollowStatus=nil
         local lastFollowLog=0
         local modelCache={}
@@ -2974,7 +2983,7 @@ local upgradeKill={
             Size=UDim2.fromOffset(5,5),BackgroundColor3=C.white,BorderSizePixel=0,ZIndex=26
         })
         corner(targetDot,3)
-        local tpText=label(tpIcon,"TP",0,30,48,13,9,C.white,Enum.Font.GothamBold)
+        local tpText=label(tpIcon,"FL",0,30,48,13,9,C.white,Enum.Font.GothamBold)
         tpText.TextXAlignment=Enum.TextXAlignment.Center; tpText.ZIndex=26
         local tpHint=make("TextLabel",tpIcon,{
             AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,1,4),
@@ -2985,35 +2994,101 @@ local upgradeKill={
         corner(tpHint,7)
         local function reportFollow(short,detail)
             tpHint.Text=short
-            tpHint.Visible=followEnabled or short=="Korrigiert" or short=="Fehler"
-            status.Text="TP Lock | "..detail
+            tpHint.Visible=followEnabled or followLearning or short=="Fehler" or short=="Neu lernen"
+            status.Text="Follow Lock | "..detail
             if lastFollowStatus~=detail and os.clock()-lastFollowLog>=0.5 then
                 lastFollowStatus=detail; lastFollowLog=os.clock()
-                print("[INXV TP] "..detail)
+                print("[INXV FOLLOW] "..detail)
             end
         end
         local followButton
         local function paintTP(acquired)
             if not tpIcon.Parent then return end
-            local tint=followEnabled and (acquired and C.green or C.cyan) or C.muted
-            tpIcon.BackgroundColor3=followEnabled and Color3.fromRGB(25,65,57) or C.card
+            local tint=(followEnabled or followLearning) and (acquired and C.green or C.cyan) or C.muted
+            tpIcon.BackgroundColor3=(followEnabled or followLearning) and Color3.fromRGB(25,65,57) or C.card
             tpStroke.Color=tint; targetStroke.Color=tint; targetDot.BackgroundColor3=tint; tpText.TextColor3=tint
-            if followButton then followButton.Text=followEnabled and "TP LOCK: AN" or "TP LOCK: AUS" end
+            if followButton then followButton.Text=followLearning and "JOYSTICK LERNEN" or (followEnabled and "FOLLOW: AN" or "FOLLOW: AUS") end
+        end
+        local function joystickPoint(p)
+            local view=currentView()
+            return p.X>=0 and p.X<=view.X*0.44 and p.Y>=view.Y*0.48 and p.Y<=view.Y and menuClear()
+        end
+        local function joystickSafe(p)
+            if not joystickPoint(p) then return false end
+            local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return false end
+            for _,obj in ipairs(objects) do
+                if obj:IsDescendantOf(gui) then return false end
+                local item=obj
+                while item and item~=pg do
+                    local name=norm(item.Name)
+                    if name:find("shop",1,true) or name:find("purchase",1,true) or name:find("robux",1,true) or name:find("claim",1,true) or name:find("buy",1,true) then return false end
+                    if item:IsA("GuiButton") then
+                        local n=norm(item.Name)
+                        if not (n:find("joystick",1,true) or n:find("thumbstick",1,true) or n:find("move",1,true)) then return false end
+                    end
+                    item=item.Parent
+                end
+            end
+            return true
         end
         setFollow=function(v,reason)
             if v and movementProbe then stopMovementProbe(false) end
             if v and (learning or diagnosing) then status.Text="Diagnose / Lernen zuerst beenden."; return end
             if v and enabled then setAura(false) end
-            followEnabled=v
-            followRoot=nil; followDestination=nil; followTime=0; followPending=nil
-            paintTP(false)
+            releaseMove()
+            followLearnToken=followLearnToken+1
+            followLearning=false; followLearnInput=nil; followLearnStart=nil; followLearnMax=0
+            followEnabled=false
             lastFollowStatus=nil; lastFollowLog=-math.huge
-            reportFollow(v and "Suche..." or (reason and "Korrigiert" or "AUS"),
-                reason or (v and "Aktiv | 10 Studs | manuell schlagen" or "Aus"))
-            if v and not minimized then toggleMin() end
+            if v then
+                if not minimized then toggleMin() end
+                if followOrigin and currentView()==followView then
+                    followEnabled=true
+                    paintTP(false)
+                    reportFollow("Suche...","Aktiv | 10 Studs | manuell schlagen")
+                else
+                    followOrigin=nil; followView=nil; followRadius=nil
+                    followLearning=true
+                    paintTP(false)
+                    reportFollow("Joystick ziehen","Linken Joystick einmal normal ziehen und loslassen.")
+                    local token=followLearnToken
+                    task.delay(15,function()
+                        if alive and not dead and followLearning and token==followLearnToken then
+                            setFollow(false,"Joystick nicht erkannt | erneut antippen")
+                        end
+                    end)
+                end
+            else
+                paintTP(false)
+                reportFollow(reason and "Fehler" or "AUS",reason or "Aus")
+            end
         end
-        bind(tpIcon.Activated,function() if alive and not dead then setFollow(not followEnabled) end end,pageConnections)
-        followButton=ctx.button(panel,"TP LOCK: AUS",12,0,100,40,function() setFollow(not followEnabled) end,pageConnections,C.card)
+        bind(UIS.TouchStarted,function(input)
+            if not alive or dead or not followLearning or followLearnInput then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            if not joystickSafe(p) then return end
+            followLearnInput=input; followLearnStart=p; followLearnMax=0
+        end,pageConnections)
+        bind(UIS.TouchMoved,function(input)
+            if not followLearning or input~=followLearnInput or not followLearnStart then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            followLearnMax=math.max(followLearnMax,(p-followLearnStart).Magnitude)
+        end,pageConnections)
+        bind(UIS.TouchEnded,function(input)
+            if not followLearning or input~=followLearnInput or not followLearnStart then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            local distance=math.max(followLearnMax,(p-followLearnStart).Magnitude)
+            local origin=followLearnStart
+            followLearnInput=nil; followLearnStart=nil; followLearnMax=0
+            if distance<15 then return end
+            followOrigin=origin; followView=currentView()
+            followRadius=math.clamp(distance,24,math.min(70,followView.Y*0.18))
+            print(string.format("[INXV FOLLOW] Joystick gelernt | X %.0f Y %.0f | Radius %.0f",origin.X,origin.Y,followRadius))
+            setFollow(true)
+        end,pageConnections)
+        bind(tpIcon.Activated,function() if alive and not dead then setFollow(not (followEnabled or followLearning)) end end,pageConnections)
+        followButton=ctx.button(panel,"FOLLOW: AUS",12,0,100,40,function() setFollow(not (followEnabled or followLearning)) end,pageConnections,C.card)
         followButton.TextSize=11
         local function rootOf(model)
             if not model or not model:IsA("Model") or not model:IsDescendantOf(WS) then return nil end
@@ -3111,103 +3186,88 @@ local upgradeKill={
             end
         end
         local function followStep()
-            local c,r,h=resolvePlayer(player)
-            if not c or not r then
-                paintTP(false)
-                local camera=WS.CurrentCamera
-                local subject=camera and camera.CameraSubject
-                reportFollow("Kein Modell","Eigenes Modell fehlt | Character: "..(player.Character and player.Character:GetFullName() or "nil").." | CameraSubject: "..(subject and subject:GetFullName() or "nil"))
+            if not followOrigin or currentView()~=followView then
+                followOrigin=nil; followView=nil; followRadius=nil
+                setFollow(false,"Bildschirm geändert | Joystick neu lernen")
                 return
             end
-            local customModel,customTorso=customCharacter(player)
-            local isCustom=c==customModel and r==customTorso
-            if (r.Anchored and not isCustom) or (h and h.SeatPart) then
-                paintTP(false); reportFollow("Blockiert",r.Anchored and "Unbekanntes verankertes Modell" or "Charakter sitzt"); return
+            if not minimized or not menuClear() then
+                releaseMove(); paintTP(false); reportFollow("Pausiert","Menü geöffnet"); return
             end
-            if followPending then
-                local pending=followPending
-                if pending.root~=r then
-                    setFollow(false,"Spielermodell gewechselt")
-                    return
-                end
-                if os.clock()-pending.time<0.20 then
-                    reportFollow("TP wird geprüft","Warte auf Positionsprüfung")
-                    return
-                end
-                followPending=nil
-                if (r.Position-pending.dest).Magnitude>1.5 then
-                    setFollow(false,"Spielcontroller hat Position überschrieben")
-                    return
-                end
-                local camera=WS.CurrentCamera
-                if pending.cameraStart and camera and pending.distance>=3 and (camera.CFrame.Position-pending.cameraStart).Magnitude<0.5 then
-                    setFollow(false,"Nur Modell bewegt | Kamera/Spielposition folgt nicht")
-                    return
-                end
-                print("[INXV TP] Custom-Modellposition lokal beibehalten; Serverposition unbestätigt")
+            local c,r,h=resolvePlayer(player)
+            if not c or not r or (h and h.Health<=0) then
+                releaseMove(); paintTP(false); reportFollow("Kein Modell","Warte auf aktives Spielermodell"); return
             end
-            if followDestination and followRoot==r then
-                local elapsed=os.clock()-followTime
-                if elapsed<0.7 and (r.Position-followDestination).Magnitude>7 then
-                    setFollow(false,"TP Lock aus | Position vom Spiel geändert")
-                    return
-                end
-            end
-            local closest,closestRoot,closestPlayer=nil,nil,nil
+            local closest,closestRoot=nil,nil
             local best=followRange+0.001
-            local resolved,nearestDistance=0,math.huge
             for _,p in ipairs(Players:GetPlayers()) do
                 if p~=player then
                     local m,tr=resolvePlayer(p)
                     if m and tr and m~=c and not m:FindFirstChildOfClass("ForceField") then
                         local d=(tr.Position-r.Position).Magnitude
-                        resolved=resolved+1; nearestDistance=math.min(nearestDistance,d)
-                        if d<best then best=d; closest=m; closestRoot=tr; closestPlayer=p end
+                        if d<best then best=d; closest=m; closestRoot=tr end
                     end
                 end
             end
             if not closestRoot then
-                followDestination=nil; followRoot=nil
-                paintTP(false)
-                reportFollow(resolved==0 and "Keine Modelle" or "Außer Reichweite",
-                    resolved==0 and "Keine anderen Spielermodelle erkannt" or string.format("%d Modelle | nächster: %.1f Studs",resolved,nearestDistance))
-                return
+                releaseMove(); paintTP(false); reportFollow("Suche...","Kein Spieler innerhalb 10 Studs"); return
             end
             local look=closestRoot.CFrame.LookVector
             local flat=Vector3.new(look.X,0,look.Z)
-            if flat.Magnitude<0.001 then reportFollow("Keine Richtung","Gegnerrichtung nicht verfügbar"); return end
-            flat=flat.Unit
-            local dest=closestRoot.Position-flat*behindDistance
-            local delta=dest-r.Position
-            if delta.Magnitude>followRange+behindDistance then reportFollow("Außer Reichweite","Zielposition zu weit"); return end
+            if flat.Magnitude<0.001 then releaseMove(); return end
+            local dest=closestRoot.Position-flat.Unit*behindDistance
+            local offset=dest-r.Position
+            local delta=Vector3.new(offset.X,0,offset.Z)
+            if delta.Magnitude<0.8 then
+                releaseMove(); paintTP(true); reportFollow("Hinter Gegner","Zielposition erreicht | manuell schlagen"); return
+            end
+            if math.abs(offset.Y)>4 then
+                releaseMove(); paintTP(false); reportFollow("Höhenunterschied","Ziel nicht auf gleicher Ebene"); return
+            end
             local ray=RaycastParams.new()
             ray.FilterType=Enum.RaycastFilterType.Exclude
             ray.FilterDescendantsInstances={c,closest}
             ray.RespectCanCollide=true
             if WS:Raycast(r.Position,delta,ray) then
-                paintTP(false); reportFollow("Weg blockiert","Kollision auf dem Weg"); return
+                releaseMove(); paintTP(false); reportFollow("Weg blockiert","Kollision auf dem Weg"); return
             end
-            if delta.Magnitude>0.6 then
-                local desired=CFrame.lookAt(dest,dest+flat)
-                local camera=WS.CurrentCamera
-                local cameraBefore=camera and camera.CFrame.Position
-                -- Keep the anchored rig intact; no physics or server-controller changes.
-                c:PivotTo(desired*r.CFrame:ToObjectSpace(c:GetPivot()))
-                local errorDistance=(r.Position-dest).Magnitude
-                if errorDistance>1.5 then
-                    setFollow(false,"Position lokal nicht übernommen")
-                    return
+            local camera=WS.CurrentCamera
+            if not camera then releaseMove(); return end
+            local forward=camera.CFrame.LookVector
+            forward=Vector3.new(forward.X,0,forward.Z)
+            if forward.Magnitude<0.01 then releaseMove(); reportFollow("Kamera drehen","Horizontale Richtung fehlt"); return end
+            forward=forward.Unit
+            local right=Vector3.new(-forward.Z,0,forward.X)
+            local direction=delta.Unit
+            local strength=math.clamp(delta.Magnitude/3,0.40,1)
+            local point=followOrigin+Vector2.new(direction:Dot(right),-direction:Dot(forward))*followRadius*strength
+            point=Vector2.new(math.clamp(point.X,1,followView.X*0.44),math.clamp(point.Y,followView.Y*0.48,followView.Y-2))
+            if not joystickSafe(followOrigin) then releaseMove(); reportFollow("Pausiert","Joystick-Bereich verdeckt"); return end
+            local ok,err=pcall(function()
+                moveService=moveService or game:GetService("VirtualInputManager")
+                if not moveHeld then
+                    moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.Begin.Value,followOrigin.X,followOrigin.Y)
+                    moveHeld=true; moveLast=followOrigin
+                    progressPos=r.Position; progressTime=os.clock()
                 end
-                followRoot=r; followDestination=dest; followTime=os.clock()
-                if isCustom then
-                    followPending={root=r,dest=dest,time=followTime,cameraStart=cameraBefore,distance=delta.Magnitude}
-                    paintTP(false)
-                    reportFollow("TP wird geprüft","Custom-Torso bewegt | Positionsprüfung")
-                    return
+                if (point-moveLast).Magnitude>1 then
+                    moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.Change.Value,point.X,point.Y)
+                    moveLast=point
                 end
+            end)
+            if not ok then
+                releaseMove(); setFollow(false,"Joystick-Simulation nicht verfügbar")
+                warn("[INXV FOLLOW] "..tostring(err)); return
+            end
+            if progressPos and (r.Position-progressPos).Magnitude>=0.5 then
+                progressPos=r.Position; progressTime=os.clock()
+            elseif progressPos and os.clock()-progressTime>=1.8 then
+                setFollow(false,"Keine Bewegung durch Joystick | neu lernen")
+                followOrigin=nil; followView=nil; followRadius=nil
+                return
             end
             paintTP(true)
-            reportFollow("Ziel erfasst",isCustom and "Custom-Torso | lokal | manuell schlagen" or "Ziel erfasst | manuell schlagen")
+            reportFollow("Folgt Gegner","Normale Laufsteuerung | manuell schlagen")
         end
         -- Read-only movement probe: compare local-player model parts during manual walking.
         local movementBtn
@@ -3275,7 +3335,7 @@ local upgradeKill={
         end
         local function startMovementProbe()
             if movementProbe then stopMovementProbe(true); return end
-            if followEnabled then setFollow(false) end
+            if followEnabled or followLearning then setFollow(false) end
             if enabled then setAura(false) end
             if diagnosing then clearDiagnostic() end
             learning=false; learnEpoch=learnEpoch+1
@@ -3372,7 +3432,7 @@ local upgradeKill={
             if movementProbe then stopMovementProbe(false) end
             externalBusy=true
             updateExternalSelection()
-            if followEnabled then setFollow(false) end
+            if followEnabled or followLearning then setFollow(false) end
             if enabled then setAura(false) end
             if diagnosing then clearDiagnostic() end
             learning=false; learnEpoch=learnEpoch+1
@@ -3548,7 +3608,8 @@ local upgradeKill={
         end)
         return function()
             alive=false; enabled=false; epoch=epoch+1
-            followEnabled=false
+            followEnabled=false; followLearning=false; followLearnToken=followLearnToken+1
+            releaseMove()
             movementProbe=false
             table.clear(probeEntries)
             if tpIcon.Parent then tpIcon:Destroy() end
@@ -4100,13 +4161,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 0 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 1 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 0 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 1 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
