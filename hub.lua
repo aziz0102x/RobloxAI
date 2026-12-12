@@ -1,4 +1,4 @@
--- Inxv Hub v9.2 Beta | Mobile-first module launcher
+-- Inxv Hub v9.3 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2845,23 +2845,31 @@ local upgradeKill={
             while alive and not dead do
                 if diagnosing then
                     local c=player.Character
-                    local root=c and c:FindFirstChild("HumanoidRootPart")
+                    local root=c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
                     watchTool(c and c:FindFirstChildOfClass("Tool"))
-                    if root then pcall(nearest,c,root) end
+                    if root and root:IsA("BasePart") then pcall(nearest,c,root) end
                     count.Text="Diagnose | Tool-Events: "..actualActivations
                 elseif enabled then
                     local runEpoch=epoch
                     local ok,err=pcall(function()
                         local c=player.Character
                         local h=c and c:FindFirstChildOfClass("Humanoid")
-                        local r=c and c:FindFirstChild("HumanoidRootPart")
-                        if not h or h.Health<=0 or not r then status.Text="Warte auf Charakter ..."; return end
-                        local tool=c:FindFirstChildOfClass("Tool")
+                        local r=c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+                        local tool=c and c:FindFirstChildOfClass("Tool")
                         watchTool(tool)
-                        local target=nearest(c,r)
-                        if target and not h.SeatPart then
-                            local point=Vector3.new(target.Position.X,r.Position.Y,target.Position.Z)
-                            if (point-r.Position).Magnitude>0.1 then r.CFrame=CFrame.lookAt(r.Position,point) end
+                        local target=nil
+                        -- Scanning is optional: custom character rigs must not block normal input.
+                        if c and r and r:IsA("BasePart") and (not h or h.Health>0) then
+                            local scanOK,found=pcall(nearest,c,r)
+                            if scanOK then target=found else note.Text="Gegnerscan nicht verfügbar | Angriff unabhängig." end
+                            if target and h and not h.SeatPart and r.Name=="HumanoidRootPart" then
+                                pcall(function()
+                                    local point=Vector3.new(target.Position.X,r.Position.Y,target.Position.Z)
+                                    if (point-r.Position).Magnitude>0.1 then r.CFrame=CFrame.lookAt(r.Position,point) end
+                                end)
+                            end
+                        else
+                            note.Text="Kein Standard-Charakter | Angriff unabhängig."
                         end
                         if not enabled or not alive or dead or runEpoch~=epoch then return end
                         if repeatTouch(runEpoch) then return end
@@ -2871,7 +2879,7 @@ local upgradeKill={
                             firesignal(attack.Activated)
                             attackCount=attackCount+1
                             status.Text="Dauerschlag | Angriffstaste"
-                        elseif tool and tool.Parent==c then
+                        elseif tool and c and tool.Parent==c and (not h or h.Health>0) then
                             if not tool.Enabled then status.Text="Waffe im Cooldown ..."; return end
                             heldTool=tool
                             tool:Activate()
@@ -3445,13 +3453,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 2 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 3 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 2 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 3 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
