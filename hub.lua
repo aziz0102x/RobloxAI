@@ -1,4 +1,4 @@
--- Inxv Hub v13.1 Beta | Mobile-first module launcher
+-- Inxv Hub v13.2 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 3 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2586,13 +2586,6 @@ local criminal={
         local espFolder=make("Folder",gui,{Name="CriminalESP"})
         local npcColor=Color3.fromRGB(255,123,110)
         local lootColor=Color3.fromRGB(98,239,177)
-        local jumpPad=make("TextButton",safe,{
-            Name="CriminalHoldJump",AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-96,1,-108),
-            Size=UDim2.fromOffset(76,76),BackgroundColor3=C.card,BackgroundTransparency=0.15,
-            BorderSizePixel=0,Text="↑\nJUMP",TextColor3=C.cyan,TextSize=15,
-            Font=Enum.Font.GothamBold,AutoButtonColor=false,Visible=false,ZIndex=27
-        })
-        corner(jumpPad,38); stroke(jumpPad,C.cyan,1.5)
         local function character()
             local ch=player.Character
             local h=ch and ch:FindFirstChildOfClass("Humanoid")
@@ -2623,11 +2616,6 @@ local criminal={
         local function clearHeld()
             table.clear(held)
         end
-        bind(jumpPad.InputBegan,function(input)
-            if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then
-                held[input]=true; doJump()
-            end
-        end,pageConnections)
         bind(UIS.InputBegan,function(input,processed)
             if not flags.jump or not canControl() then return end
             if input.KeyCode==Enum.KeyCode.Space and not processed then held[input]=true; doJump(); return end
@@ -2648,7 +2636,6 @@ local criminal={
         end,pageConnections)
         bind(UIS.InputEnded,function(input) held[input]=nil end,pageConnections)
         bind(UIS.TouchEnded,function(input) held[input]=nil end,pageConnections)
-        bind(jumpPad.InputEnded,function(input) held[input]=nil end,pageConnections)
         bind(UIS.JumpRequest,doJump,pageConnections)
         bind(UIS.WindowFocusReleased,clearHeld,pageConnections)
         bind(player.CharacterAdded,function() clearHeld(); nextJump=0 end,pageConnections)
@@ -2813,6 +2800,7 @@ local criminal={
             end
         end
         local lootBusy=false
+        local pendingLoot={}
         local lootResult=nil
         local lootResultUntil=0
         local lootButton
@@ -2847,6 +2835,23 @@ local criminal={
             paintLoot()
             print("[INXV LOOT TP] "..msg)
         end
+        local function ownsLoot(part)
+            local ok,owner=pcall(function() return part:GetNetworkOwner() end)
+            if ok then return owner==player end
+            return false
+        end
+        local function restoreLoot()
+            local restored=0
+            for part,item in pairs(pendingLoot) do
+                pendingLoot[part]=nil
+                if part.Parent==item.parent and part:IsDescendantOf(WS)
+                    and (part.Position-item.dest).Magnitude<=8 then
+                    local ok=pcall(function() part.CFrame=item.original end)
+                    if ok then restored=restored+1 end
+                end
+            end
+            return restored
+        end
         local function bringLoot()
             if lootBusy or not alive or dead then return end
             if game.GameId~=10769851460 and game.PlaceId~=83048653078891 then lootReport("Falsches Spiel"); return end
@@ -2854,6 +2859,7 @@ local criminal={
             if not root then lootReport("Keine aktive Spielfigur"); return end
             seed()
             local found={}
+            local skipped={}
             local function offer(obj,part,prompt)
                 if not obj or not part or not part:IsA("BasePart") or not obj:IsDescendantOf(WS) or obj:IsDescendantOf(ch) then return end
                 if excludedLoot(obj,part,prompt) then return end
@@ -2871,7 +2877,9 @@ local criminal={
                 end
                 if assembly.Size.Magnitude>15 or assembly.AssemblyMass>150 then return end
                 local d=(assembly.Position-root.Position).Magnitude
-                if d>5 and d<=350 then found[assembly]=d end
+                if d>5 and d<=350 then
+                    if ownsLoot(assembly) then found[assembly]=d else skipped[assembly]=true end
+                end
             end
             for obj in pairs(candidates) do
                 if obj.Parent and obj:IsDescendantOf(WS) then
@@ -2895,7 +2903,10 @@ local criminal={
             local list={}
             for part,d in pairs(found) do list[#list+1]={part=part,d=d} end
             table.sort(list,function(x,y) return x.d<y.d end)
-            if #list==0 then lootReport("Kein beweglicher Loot im Radius"); return end
+            if #list==0 then
+                lootReport(next(skipped) and "Loot serverkontrolliert / Kontrolle unklar" or "Kein beweglicher Loot im Radius")
+                return
+            end
             lootBusy=true
             paintLoot()
             local moved={}
@@ -2903,27 +2914,36 @@ local criminal={
                 local part=list[i].part
                 local offset=Vector3.new(((i-1)%3-1)*2.5,0,-4-math.floor((i-1)/3)*2.5)
                 local dest=root.CFrame:PointToWorldSpace(offset)
-                local ok=pcall(function()
-                    part.CFrame=CFrame.new(dest)*part.CFrame.Rotation
-                end)
-                if ok then moved[#moved+1]={part=part,dest=dest} end
-            end
-            lootReport(string.format("TP angefordert: %d | pruefe Position",#moved))
-            task.delay(1.5,function()
-                if not alive or dead then return end
-                local stayed,removed=0,0
-                for _,item in ipairs(moved) do
-                    if not item.part:IsDescendantOf(WS) then removed=removed+1
-                    elseif (item.part.Position-item.dest).Magnitude<=8 then stayed=stayed+1 end
+                if ownsLoot(part) and part.Parent then
+                    local original=part.CFrame
+                    local parent=part.Parent
+                    local ok=pcall(function()
+                        part.CFrame=CFrame.new(dest)*original.Rotation
+                    end)
+                    if ok then
+                        pendingLoot[part]={original=original,parent=parent,dest=dest}
+                        moved[#moved+1]={part=part,dest=dest}
+                    end
                 end
+            end
+            if #moved==0 then lootBusy=false; lootReport("Keine bestaetigte Physikkontrolle"); return end
+            lootReport(string.format("TP: %d | 8s zum Aufheben",#moved))
+            task.delay(8,function()
+                if not alive or dead then return end
+                local removed=0
+                for _,item in ipairs(moved) do
+                    if not item.part:IsDescendantOf(WS) then removed=removed+1 end
+                end
+                local restored=restoreLoot()
                 lootBusy=false
-                lootReport(string.format("Lokal nahe: %d/%d | Entfernt: %d",stayed,#moved,removed))
+                lootReport(string.format("Entfernt: %d | Zurueckgesetzt: %d",removed,restored))
             end)
         end
         local function requestLoot()
             if not alive or dead or lootBusy then return end
             local ok,err=pcall(bringLoot)
             if not ok then
+                restoreLoot()
                 lootBusy=false
                 lootReport("TP Fehler | Log pruefen")
                 warn("[INXV LOOT TP] "..tostring(err))
@@ -3027,7 +3047,6 @@ local criminal={
         local nextEsp=0
         bind(RS.Heartbeat,function()
             if not alive or dead then return end
-            jumpPad.Visible=flags.jump and minimized
             paintLoot()
             if not canControl() then clearHeld() end
             for input in pairs(held) do
@@ -3091,10 +3110,10 @@ local criminal={
             alive=false; active=false; table.clear(visible)
             for k in pairs(flags) do flags[k]=false end
             fallSample=nil
+            restoreLoot()
             clearHeld(); clearMarks(); table.clear(candidates)
             pcall(task.cancel,worker)
             if espFolder.Parent then espFolder:Destroy() end
-            if jumpPad.Parent then jumpPad:Destroy() end
             if lootIcon.Parent then lootIcon:Destroy() end
             if overlay.Parent then overlay:Destroy() end
         end
@@ -4397,13 +4416,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 1 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 2 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 1 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 2 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
