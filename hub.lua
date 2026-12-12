@@ -1,4 +1,4 @@
--- Inxv Hub v9.7 Beta | Mobile-first module launcher
+-- Inxv Hub v9.8 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -3156,6 +3156,101 @@ local upgradeKill={
             paintTP(true)
             reportFollow("Ziel erfasst","Ziel erfasst | manuell schlagen")
         end
+        local externalScripts={
+            {name="NoLimit Hub",url="https://raw.githubusercontent.com/NoLimit030/nolimit/refs/heads/main/nolimitFertig",info="Auto Combat / ESP | als keyless gelistet"},
+            {name="RenrenHub V3",url="https://raw.githubusercontent.com/rendays666/renrenscript/refs/heads/main/renrenhub%20%2B1UPGRADE%20per%20kill.lua",info="Aim Lock / ESP | verschleierter Fremdcode"}
+        }
+        local externalBusy=false
+        local selectedExternal=nil
+        local externalShade=make("Frame",safe,{
+            Name="UpgradeExternalShade",Size=UDim2.fromScale(1,1),
+            BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.36,
+            BorderSizePixel=0,Active=true,Visible=false,ZIndex=30
+        })
+        local externalWindow=make("Frame",externalShade,{
+            Name="ExternalScripts",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+            Size=UDim2.fromOffset(344,276),BackgroundColor3=C.bg,BorderSizePixel=0,Active=true,ZIndex=31
+        })
+        corner(externalWindow,20); stroke(externalWindow,C.border)
+        local externalScale=make("UIScale",externalWindow,{Scale=1})
+        local extTitle=label(externalWindow,"Keyless Scripts",14,8,265,30,18,C.white,Enum.Font.GothamBold)
+        local extWarning=label(externalWindow,"Fremdcode: Sicherheit und Kompatibilität mit deiner Spielversion nicht bestätigt. Kein automatischer Start.",14,43,316,44,11,C.muted)
+        extWarning.TextWrapped=true
+        local extStatus=label(externalWindow,"Wähle einen Hub aus.",14,184,316,35,11,C.cyan)
+        extStatus.TextWrapped=true
+        local extRows={}
+        local extStart
+        local function setExternalOpen(v)
+            externalShade.Visible=v
+            if v then
+                local view=viewport()
+                externalScale.Scale=math.clamp(math.min(1,(view.X-18)/344,(view.Y-18)/276),0.1,1)
+            end
+        end
+        local function updateExternalSelection()
+            for index,btn in ipairs(extRows) do
+                local selected=selectedExternal==index
+                btn.Text=(selected and "✓  " or "")..externalScripts[index].name
+                btn.TextColor3=selected and C.cyan or C.white
+            end
+            extStart.Text=externalBusy and "Wird geladen ..." or "Fremdcode ausdrücklich starten"
+            extStatus.Text=selectedExternal and externalScripts[selectedExternal].info or "Wähle einen Hub aus."
+        end
+        local extClose=ctx.button(externalWindow,"×",288,8,42,38,function()
+            if not externalBusy then setExternalOpen(false) end
+        end,pageConnections,C.card,C.red)
+        extClose.TextSize=20
+        for index,entry in ipairs(externalScripts) do
+            local selectedIndex=index
+            extRows[index]=ctx.button(externalWindow,entry.name,14,92+(index-1)*46,316,40,function()
+                if externalBusy then return end
+                selectedExternal=selectedIndex
+                updateExternalSelection()
+            end,pageConnections,C.card)
+        end
+        extStart=ctx.button(externalWindow,"Fremdcode ausdrücklich starten",14,226,316,40,function()
+            if externalBusy or not selectedExternal or not alive or dead then return end
+            local entry=externalScripts[selectedExternal]
+            externalBusy=true
+            updateExternalSelection()
+            if followEnabled then setFollow(false) end
+            if enabled then setAura(false) end
+            if diagnosing then clearDiagnostic() end
+            learning=false; learnEpoch=learnEpoch+1
+            updateLearnButtons()
+            task.spawn(function()
+                local ok,fn=pcall(function()
+                    local source=game:HttpGet(entry.url,true)
+                    assert(type(source)=="string" and #source>0,"Leere Antwort")
+                    local loaded,err=loadstring(source)
+                    assert(loaded,err)
+                    return loaded
+                end)
+                if not alive or dead then return end
+                externalBusy=false
+                if not ok then
+                    updateExternalSelection()
+                    extStatus.Text="Laden fehlgeschlagen | Log prüfen"
+                    warn("[Inxv] External "..entry.name..": "..tostring(fn))
+                    return
+                end
+                setExternalOpen(false)
+                if not minimized then toggleMin() end
+                print("[Inxv] User launched unverified external script: "..entry.name)
+                local ran,err=pcall(fn)
+                if not ran then warn("[Inxv] External "..entry.name..": "..tostring(err)) end
+            end)
+        end,pageConnections,C.purple,C.bg)
+        extStart.TextSize=12
+        for _,o in ipairs(externalWindow:GetDescendants()) do
+            if o:IsA("GuiObject") then o.ZIndex=32 end
+        end
+        local scriptsBtn=ctx.button(panel,"Keyless Scripts",12,0,130,44,function()
+            if externalBusy then return end
+            selectedExternal=nil
+            updateExternalSelection()
+            setExternalOpen(true)
+        end,pageConnections,C.card,C.cyan)
         local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
         paintTP(false)
         layoutPage=function(wide,w,h)
@@ -3182,7 +3277,9 @@ local upgradeKill={
                 rect(count,12,258,w-24,20)
             end
             auraBtn.TextSize=11; diagBtn.TextSize=10
-            rect(back,12,h-46,w-24,40)
+            local half=(w-32)/2
+            rect(scriptsBtn,12,h-46,half,40)
+            rect(back,20+half,h-46,half,40)
         end
         fit()
         local worker=task.spawn(function()
@@ -3285,6 +3382,7 @@ local upgradeKill={
             alive=false; enabled=false; epoch=epoch+1
             followEnabled=false
             if tpIcon.Parent then tpIcon:Destroy() end
+            if externalShade.Parent then externalShade:Destroy() end
             learning=false; learnEpoch=learnEpoch+1
             clearDiagnostic()
             releaseTool()
@@ -3832,13 +3930,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 7 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 8 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 7 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 8 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
