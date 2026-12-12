@@ -1,4 +1,4 @@
--- Inxv Hub v9.4 Beta | Mobile-first module launcher
+-- Inxv Hub v9.5 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2542,7 +2542,10 @@ local upgradeKill={
         local lastNearby={}
         local lastToolEvent=-math.huge
         local touchPoint,touchView,touchHeld,touchService=nil,nil,nil,nil
-        local touchBtn
+        local touchBtn,lockBtn
+        local lockControl=nil
+        local lockOffset=nil
+        local learningMode="world"
         local learning=false
         local learnEpoch=0
         local touchId=987654
@@ -2717,7 +2720,8 @@ local upgradeKill={
         local function startDiagnostic()
             if diagnosing then clearDiagnostic(); status.Text="Diagnose beendet | Log öffnen."; return end
             learning=false; learnEpoch=learnEpoch+1
-            if touchBtn then touchBtn.Text=touchPoint and "TOUCH: BEREIT" or "TOUCH LERNEN" end
+            if touchBtn then touchBtn.Text=touchPoint and not lockControl and "TOUCH: BEREIT" or "TOUCH LERNEN" end
+            if lockBtn then lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN" end
             setAura(false)
             diagnosing=true; diagEpoch=diagEpoch+1
             local token=diagEpoch
@@ -2771,51 +2775,136 @@ local upgradeKill={
             end
             return true
         end
-        local function learnTouch()
+        local function menuClear()
+            if GS.MenuIsOpen or UIS:GetFocusedTextBox() then return false end
+            local ok,console=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
+            return not (ok and console)
+        end
+        local function lockAllowed(obj)
+            if not obj or not obj.Parent or not obj:IsA("GuiObject") or obj:IsDescendantOf(gui) then return false end
+            if not obj:IsA("GuiButton") and not obj.Active then return false end
+            local view=currentView()
+            local size=obj.AbsoluteSize
+            if size.X<12 or size.Y<12 or size.X>view.X*0.40 or size.Y>view.Y*0.50 then return false end
+            local function forbidden(value)
+                local text=norm(value)
+                for _,word in ipairs({"shop","purchase","gamepass","robux","premium","buy","kaufen","upgrade","rewards","claim","settings","jump","teleport","rebirth","autoattack","autofarm"}) do
+                    if text:find(word,1,true) then return true end
+                end
+                return false
+            end
+            local item=obj
+            while item and item~=pg do
+                if forbidden(item.Name) then return false end
+                if item:IsA("GuiObject") then
+                    if not item.Visible then return false end
+                    if item:IsA("TextButton") and forbidden(item.Text) then return false end
+                elseif item:IsA("ScreenGui") and not item.Enabled then return false end
+                item=item.Parent
+            end
+            if item~=pg then return false end
+            for _,child in ipairs(obj:GetDescendants()) do
+                if (child:IsA("TextLabel") or child:IsA("TextButton")) and forbidden(child.Text) then return false end
+            end
+            return true
+        end
+        local function lockAt(p)
+            local view=currentView()
+            if p.X<view.X*0.55 or p.Y<view.Y*0.50 or p.X>=view.X or p.Y>=view.Y or not menuClear() then return nil end
+            local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return nil end
+            for _,obj in ipairs(objects) do
+                if obj:IsDescendantOf(shell) then return nil end
+                local item=obj
+                while item and item~=pg do
+                    if item:IsA("GuiButton") or (item:IsA("GuiObject") and item.Active) then
+                        return lockAllowed(item) and item or nil
+                    end
+                    item=item.Parent
+                end
+            end
+            return nil
+        end
+        local function updateLearnButtons()
+            touchBtn.Text=touchPoint and not lockControl and "TOUCH: BEREIT" or "TOUCH LERNEN"
+            lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN"
+        end
+        local function learnTouch(mode)
             if diagnosing then clearDiagnostic() end
             if learning then
                 learning=false; learnEpoch=learnEpoch+1
-                touchBtn.Text=touchPoint and "TOUCH: BEREIT" or "TOUCH LERNEN"
+                updateLearnButtons()
                 status.Text="Touch-Auswahl abgebrochen."
                 return
             end
             setAura(false)
-            touchPoint=nil; touchView=nil
+            touchPoint=nil; touchView=nil; lockControl=nil; lockOffset=nil
+            learningMode=mode
             learning=true; learnEpoch=learnEpoch+1
             local token=learnEpoch
-            touchBtn.Text="TIPPE JETZT"
-            status.Text="Einmal auf die freie Spielfläche schlagen."
+            updateLearnButtons()
+            if mode=="lock" then
+                lockBtn.Text="TIPPE ANGRIFF"
+                status.Text="Unten rechts die echte Angriffstaste antippen."
+            else
+                touchBtn.Text="TIPPE JETZT"
+                status.Text="Einmal auf die freie Spielfläche schlagen."
+            end
             if not minimized then toggleMin() end
             task.delay(15,function()
                 if alive and not dead and learning and token==learnEpoch then
                     learning=false
-                    touchBtn.Text="TOUCH LERNEN"
-                    status.Text="Keine freie Spielberührung erkannt."
+                    updateLearnButtons()
+                    status.Text="Keine passende Berührung erkannt."
                 end
             end)
         end
         bind(UIS.TouchTapInWorld,function(point,processed)
-            if not alive or dead or not learning or processed or not clearWorldPoint(point) then return end
+            if not alive or dead or not learning or learningMode~="world" or processed or not clearWorldPoint(point) then return end
             touchPoint=Vector2.new(point.X,point.Y)
             touchView=currentView()
             learning=false; learnEpoch=learnEpoch+1
-            touchBtn.Text="TOUCH: BEREIT"
+            updateLearnButtons()
             status.Text="Touch gespeichert | KillAura einschalten."
             print(string.format("[INXV TOUCH] Angriffspunkt %.0f, %.0f",point.X,point.Y))
+            if minimized then toggleMin() end
+        end,pageConnections)
+        -- Learn only a real, manually tapped in-game control; never select a shop button automatically.
+        bind(UIS.TouchTap,function(points)
+            if not alive or dead or not learning or learningMode~="lock" or #points~=1 then return end
+            local p=points[1]
+            local obj=lockAt(p)
+            if not obj then return end
+            local pos,size=obj.AbsolutePosition,obj.AbsoluteSize
+            lockControl=obj
+            lockOffset=Vector2.new(math.clamp((p.X-pos.X)/size.X,0.1,0.9),math.clamp((p.Y-pos.Y)/size.Y,0.1,0.9))
+            touchPoint=Vector2.new(p.X,p.Y)
+            touchView=currentView()
+            learning=false; learnEpoch=learnEpoch+1
+            updateLearnButtons()
+            status.Text="Angriffstaste gespeichert | KillAura einschalten."
+            print("[INXV LOCK] Manuell gewählt: "..obj:GetFullName())
             if minimized then toggleMin() end
         end,pageConnections)
         local function repeatTouch(runEpoch)
             if not touchPoint then return false end
             if currentView()~=touchView then
                 setAura(false)
-                touchPoint=nil; touchView=nil
-                touchBtn.Text="TOUCH LERNEN"
+                touchPoint=nil; touchView=nil; lockControl=nil; lockOffset=nil
+                updateLearnButtons()
                 status.Text="Bildschirm geändert | Touch neu lernen."
                 return true
             end
             if not minimized then status.Text="Für Touch-Modus Hub minimieren."; return true end
-            if not clearWorldPoint(touchPoint) then status.Text="Touch pausiert | UI am Angriffspunkt."; return true end
             local p=touchPoint
+            if lockControl then
+                if not lockAllowed(lockControl) or not lockOffset then
+                    status.Text="Lock pausiert | Angriffstaste nicht sichtbar."; return true
+                end
+                local pos,size=lockControl.AbsolutePosition,lockControl.AbsoluteSize
+                p=pos+Vector2.new(size.X*lockOffset.X,size.Y*lockOffset.Y)
+                if lockAt(p)~=lockControl then status.Text="Lock pausiert | Taste verdeckt."; return true end
+            elseif not clearWorldPoint(p) then status.Text="Touch pausiert | UI am Angriffspunkt."; return true end
             local ok,err=pcall(function()
                 touchService=touchService or game:GetService("VirtualInputManager")
                 touchService:SendTouchEvent(touchId,Enum.UserInputState.Begin.Value,p.X,p.Y)
@@ -2832,7 +2921,7 @@ local upgradeKill={
             else
                 attackCount=attackCount+1
                 recentAttempts[#recentAttempts+1]=os.clock()
-                status.Text="Touch-Angriff gesendet | Treffer unbestätigt"
+                status.Text=lockControl and "Lock-Angriff gesendet | Spiel entscheidet Ziel" or "Touch-Angriff gesendet | Treffer unbestätigt"
                 count.Text="Versuche: "..attackCount.." | CPS: "..attemptsPerSecond().." / 20"
             end
             return true
@@ -2841,8 +2930,10 @@ local upgradeKill={
             setAura(not enabled)
             if enabled and touchPoint and not minimized then toggleMin() end
         end,pageConnections,C.card)
-        touchBtn=ctx.button(panel,"TOUCH LERNEN",12,0,100,44,learnTouch,pageConnections,C.card)
+        touchBtn=ctx.button(panel,"TOUCH LERNEN",12,0,100,44,function() learnTouch("world") end,pageConnections,C.card)
         touchBtn.TextSize=11
+        lockBtn=ctx.button(panel,"LOCK LERNEN",12,0,100,44,function() learnTouch("lock") end,pageConnections,C.purple,C.bg)
+        lockBtn.TextSize=11
         diagBtn=ctx.button(panel,"DIAGNOSE: AUS",12,0,130,44,startDiagnostic,pageConnections,C.card)
         diagBtn.TextSize=12
         local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
@@ -2850,13 +2941,24 @@ local upgradeKill={
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-24,24)
             rect(note,12,30,w-24,36)
-            local third=(w-40)/3
-            rect(auraBtn,12,70,third,44)
-            rect(diagBtn,20+third,70,third,44)
-            rect(touchBtn,28+2*third,70,third,44)
+            if wide then
+                local quarter=(w-48)/4
+                rect(auraBtn,12,70,quarter,44)
+                rect(lockBtn,20+quarter,70,quarter,44)
+                rect(touchBtn,28+2*quarter,70,quarter,44)
+                rect(diagBtn,36+3*quarter,70,quarter,44)
+                rect(status,12,117,w-24,30)
+                rect(count,12,148,w-24,20)
+            else
+                local half=(w-32)/2
+                rect(auraBtn,12,70,half,44)
+                rect(lockBtn,20+half,70,half,44)
+                rect(touchBtn,12,122,half,44)
+                rect(diagBtn,20+half,122,half,44)
+                rect(status,12,174,w-24,30)
+                rect(count,12,208,w-24,20)
+            end
             auraBtn.TextSize=11; diagBtn.TextSize=10
-            rect(status,12,117,w-24,30)
-            rect(count,12,148,w-24,20)
             rect(back,12,h-46,w-24,40)
         end
         fit()
@@ -2878,6 +2980,12 @@ local upgradeKill={
                         local tool=c and c:FindFirstChildOfClass("Tool")
                         watchTool(tool)
                         local target=nil
+                        -- Native lock chooses its own target. Do not rotate the character in lock mode.
+                        if lockControl then
+                            note.Text="Spielinterner Gegner-Lock | 20 CPS Ziel"
+                            if enabled and alive and not dead and runEpoch==epoch then repeatTouch(runEpoch) end
+                            return
+                        end
                         -- Scanning is optional: custom character rigs must not block normal input.
                         if c and r and r:IsA("BasePart") and (not h or h.Health>0) then
                             if c~=scanCharacter or r~=scanRoot or os.clock()>=nextTargetScan then
@@ -3493,13 +3601,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 4 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 5 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 4 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 5 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
