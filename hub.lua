@@ -1,4 +1,4 @@
--- Inxv Hub v13.3 Beta | Mobile-first module launcher
+-- Inxv Hub v13.4 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 3 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4413,6 +4413,84 @@ local horse={
     end
 }
 table.insert(modules,horse)
+-- Universal local ClickEvent rate test; never fires server remotes.
+local universalClick={
+    id="universal-click",title="Universal ClickEvent",description="Local CPS Test / 500 max",icon="U",demo=true,
+    build=function(ctx)
+        local panel=section(ctx.body)
+        local RS=game:GetService("RunService")
+        local alive=true
+        local running=false
+        local rate=500
+        local credit=0
+        local sent,received=0,0
+        local prevReceived=0
+        local sampleAt=os.clock()
+        local measured=0
+        local event=make("BindableEvent",panel,{Name="InxvLocalClickEvent"})
+        local heading=label(panel,"UNIVERSAL / CLICK TEST",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Lokaler Event-Test | Keine Server-Clicks",12,28,270,24,11,C.muted)
+        local rateLabel=label(panel,"500 CPS",12,52,120,34,18,C.white,Enum.Font.GothamBold)
+        rateLabel.TextXAlignment=Enum.TextXAlignment.Center
+        local status=label(panel,"Empfangen: 0 | 0 CPS",12,95,270,24,13,C.cyan)
+        local total=label(panel,"Gesendet: 0",12,120,270,22,12,C.muted)
+        local toggle
+        local function paint()
+            toggle.Text=running and "AUTOCLICK: AN" or "AUTOCLICK: AUS"
+            rateLabel.Text=tostring(rate).." CPS"
+            status.Text=string.format("Empfangen: %d | %.0f CPS",received,measured)
+            total.Text=string.format("Gesendet: %d | Lokal",sent)
+        end
+        local function stop()
+            running=false; credit=0; measured=0
+            if toggle and toggle.Parent then paint() end
+        end
+        local minus=ctx.button(panel,"−",12,52,50,34,function() rate=math.max(50,rate-50); paint() end,pageConnections)
+        local plus=ctx.button(panel,"+",12,52,50,34,function() rate=math.min(500,rate+50); paint() end,pageConnections)
+        toggle=ctx.button(panel,"AUTOCLICK: AUS",12,145,270,36,function()
+            if running then stop() else
+                running=true; credit=0; prevReceived=received; sampleAt=os.clock()
+                paint()
+            end
+        end,pageConnections,C.card,C.cyan)
+        local reset=ctx.button(panel,"Reset",12,0,120,32,function()
+            stop(); sent=0; received=0; prevReceived=0; paint()
+        end,pageConnections)
+        local back=ctx.button(panel,"Bibliothek",12,0,120,32,function() renderHub() end,pageConnections)
+        bind(event.Event,function()
+            if alive then received=received+1 end
+        end,pageConnections)
+        bind(RS.Heartbeat,function(dt)
+            if not alive or dead or not running then return end
+            if GS.MenuIsOpen or UIS:GetFocusedTextBox() then stop(); return end
+            credit=math.min(credit+math.min(dt,0.1)*rate,math.max(1,math.ceil(rate/10)))
+            local n=math.floor(credit); credit=credit-n
+            for i=1,n do
+                if not running then break end
+                sent=sent+1; event:Fire()
+            end
+            local now=os.clock()
+            if now-sampleAt>=1 then
+                measured=(received-prevReceived)/(now-sampleAt)
+                prevReceived=received; sampleAt=now; paint()
+            end
+        end,pageConnections)
+        bind(UIS.WindowFocusReleased,stop,pageConnections)
+        layoutPage=function(wide,w,h)
+            rect(panel,0,0,w,h)
+            rect(heading,12,4,w-24,24); rect(note,12,28,w-24,22)
+            rect(minus,12,53,56,34); rect(plus,w-68,53,56,34)
+            rect(rateLabel,74,53,w-148,34)
+            rect(status,12,94,w-24,24); rect(total,12,119,w-24,22)
+            rect(toggle,12,143,w-24,34)
+            local half=(w-32)/2
+            rect(reset,12,h-39,half,32); rect(back,20+half,h-39,half,32)
+        end
+        fit(); paint()
+        return function() alive=false; running=false; credit=0 end
+    end
+}
+table.insert(modules,universalClick)
 local function swap(which,build)
     transition=transition+1; local id=transition
     tw(body,0.16,{GroupTransparency=1})
@@ -4434,13 +4512,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 3 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 4 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 3 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 4 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
@@ -4457,7 +4535,7 @@ renderHub=function()
             make("UIGradient",iconTile,{Rotation=35,Color=ColorSequence.new(tint,tint:Lerp(C.white,0.35))})
             local letter=label(iconTile,m.icon or "X",0,0,46,46,25,C.bg,Enum.Font.GothamBlack)
             letter.TextXAlignment=Enum.TextXAlignment.Center
-            local tag=label(r,available and "SPIEL BEREIT" or "ANDERES SPIEL",0,0,180,17,10,available and C.green or C.muted,Enum.Font.GothamBold)
+            local tag=label(r,m.demo and "UNIVERSAL" or (available and "SPIEL BEREIT" or "ANDERES SPIEL"),0,0,180,17,10,available and C.green or C.muted,Enum.Font.GothamBold)
             local name=label(r,m.title,0,0,180,26,17,C.white,Enum.Font.GothamBold)
             name.TextWrapped=true
             local desc=label(r,m.description or "",0,0,180,20,11,C.muted)
