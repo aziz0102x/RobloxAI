@@ -1,4 +1,4 @@
--- Inxv Hub v13.2 Beta | Mobile-first module launcher
+-- Inxv Hub v13.3 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 3 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2836,16 +2836,24 @@ local criminal={
             print("[INXV LOOT TP] "..msg)
         end
         local function ownsLoot(part)
-            local ok,owner=pcall(function() return part:GetNetworkOwner() end)
-            if ok then return owner==player end
-            return false
+            if not part or part.Anchored or part.AssemblyRootPart~=part then return false,"Nicht beweglich" end
+            -- Optional read-only executor query; do not assume support or change ownership.
+            if type(isnetworkowner)=="function" then
+                local ok,owned=pcall(isnetworkowner,part)
+                if ok and type(owned)=="boolean" then return owned,"Client-Abfrage" end
+            end
+            if RS:IsServer() then
+                local ok,owner=pcall(function() return part:GetNetworkOwner() end)
+                if ok then return owner==player,"Server-Abfrage" end
+            end
+            return false,"Abfrage nicht verfuegbar"
         end
         local function restoreLoot()
             local restored=0
             for part,item in pairs(pendingLoot) do
                 pendingLoot[part]=nil
                 if part.Parent==item.parent and part:IsDescendantOf(WS)
-                    and (part.Position-item.dest).Magnitude<=8 then
+                    and (part.Position-item.dest).Magnitude<=8 and ownsLoot(part) then
                     local ok=pcall(function() part.CFrame=item.original end)
                     if ok then restored=restored+1 end
                 end
@@ -2860,6 +2868,7 @@ local criminal={
             seed()
             local found={}
             local skipped={}
+            local unknown={}
             local function offer(obj,part,prompt)
                 if not obj or not part or not part:IsA("BasePart") or not obj:IsDescendantOf(WS) or obj:IsDescendantOf(ch) then return end
                 if excludedLoot(obj,part,prompt) then return end
@@ -2878,7 +2887,10 @@ local criminal={
                 if assembly.Size.Magnitude>15 or assembly.AssemblyMass>150 then return end
                 local d=(assembly.Position-root.Position).Magnitude
                 if d>5 and d<=350 then
-                    if ownsLoot(assembly) then found[assembly]=d else skipped[assembly]=true end
+                    local owned,source=ownsLoot(assembly)
+                    if owned then found[assembly]=d
+                    elseif source=="Abfrage nicht verfuegbar" then unknown[assembly]=true
+                    else skipped[assembly]=true end
                 end
             end
             for obj in pairs(candidates) do
@@ -2903,8 +2915,14 @@ local criminal={
             local list={}
             for part,d in pairs(found) do list[#list+1]={part=part,d=d} end
             table.sort(list,function(x,y) return x.d<y.d end)
+            local unavailable,notOwned=0,0
+            for _ in pairs(unknown) do unavailable=unavailable+1 end
+            for _ in pairs(skipped) do notOwned=notOwned+1 end
+            print(string.format("[INXV LOOT TP] Eigene Kontrolle: %d | Fremd: %d | Unbekannt: %d",#list,notOwned,unavailable))
             if #list==0 then
-                lootReport(next(skipped) and "Loot serverkontrolliert / Kontrolle unklar" or "Kein beweglicher Loot im Radius")
+                if unavailable>0 then lootReport("Client-Abfrage nicht verfuegbar")
+                elseif notOwned>0 then lootReport("Keine eigene Physikkontrolle")
+                else lootReport("Kein beweglicher Loot im Radius") end
                 return
             end
             lootBusy=true
@@ -4416,13 +4434,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 2 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 3 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 2 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 3 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
