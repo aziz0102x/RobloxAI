@@ -1,4 +1,4 @@
--- Inxv Hub v10.6 Beta | Mobile-first module launcher
+-- Inxv Hub v11.0 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 0 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 1 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2507,12 +2507,14 @@ local criminal={
 }
 table.insert(modules,criminal)
 local upgradeKill={
-    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="KillAura / Follow Lock",icon="K",
+    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="Auto Play / KillAura / Follow",icon="K",
     places={[111681148421900]=true},universe=10776896401,
     build=function(ctx)
         local panel=section(ctx.body)
         local alive=true
         local enabled=false
+        local auto={active=false,pending=false,tries=0,changes=0,blocked={},range=30,reach=4.5}
+        local setAuto
         local followEnabled=false
         local followLearning=false
         local setFollow
@@ -2574,6 +2576,7 @@ local upgradeKill={
             if p and touchService then pcall(function() touchService:SendTouchEvent(touchId,Enum.UserInputState.End.Value,p.X,p.Y) end) end
         end
         local function setAura(v)
+            if v and (auto.active or auto.pending) then setAuto(false) end
             if v and movementProbe then stopMovementProbe(false) end
             if v and rapid.enabled then setRapid(false) end
             if v and learning then status.Text="Touch-Auswahl zuerst abschließen."; return end
@@ -2728,6 +2731,7 @@ local upgradeKill={
             print("[INXV DIAG] Angriffstaste: "..(attack and attack:GetFullName() or "keine eindeutige erkannt"))
         end
         local function startDiagnostic()
+            if auto.active or auto.pending then setAuto(false) end
             if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(false) end
             if followEnabled or followLearning then setFollow(false) end
@@ -2856,6 +2860,7 @@ local upgradeKill={
             lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN"
         end
         local function learnTouch(mode)
+            if auto.active or auto.pending then setAuto(false) end
             if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(false) end
             if followEnabled or followLearning then setFollow(false) end
@@ -2971,6 +2976,7 @@ local upgradeKill={
             rapid.input=nil; rapid.budget=0
         end
         setRapid=function(v)
+            if v and (auto.active or auto.pending) then setAuto(false) end
             rapidStopInput()
             if v and (not lockControl or not lockAllowed(lockControl) or not lockOffset or not touchPoint or currentView()~=touchView) then
                 -- Prefer the exact native control previously identified in this experience.
@@ -3173,6 +3179,8 @@ local upgradeKill={
             return true
         end
         setFollow=function(v,reason)
+            if v and auto.active then setAuto(false) end
+            if not v and auto.pending then auto.pending=false; if auto.paint then auto.paint() end end
             if v and movementProbe then stopMovementProbe(false) end
             if v and (learning or diagnosing) then status.Text="Diagnose / Lernen zuerst beenden."; return end
             if v and enabled then setAura(false) end
@@ -3225,7 +3233,13 @@ local upgradeKill={
             followOrigin=origin; followView=currentView()
             followRadius=math.clamp(distance,24,math.min(70,followView.Y*0.18))
             print(string.format("[INXV FOLLOW] Joystick gelernt | X %.0f Y %.0f | Radius %.0f",origin.X,origin.Y,followRadius))
-            setFollow(true)
+            if auto.pending then
+                auto.pending=false
+                setFollow(false)
+                setAuto(true)
+            else
+                setFollow(true)
+            end
         end,pageConnections)
         bind(tpIcon.Activated,function() if alive and not dead then setFollow(not (followEnabled or followLearning)) end end,pageConnections)
         followButton=ctx.button(panel,"FOLLOW: AUS",12,0,100,40,function() setFollow(not (followEnabled or followLearning)) end,pageConnections,C.card)
@@ -3409,6 +3423,258 @@ local upgradeKill={
             paintTP(true)
             reportFollow("Folgt Gegner","Normale Laufsteuerung | manuell schlagen")
         end
+        -- Auto Play: bounded native input, adaptive target scoring and observed progress.
+        -- No direct remote calls, position writes, cooldown bypass or purchase actions.
+        auto.icon=make("TextButton",safe,{
+            Name="AutoPlayIcon",AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-14,0.24,0),
+            Size=UDim2.fromOffset(48,48),BackgroundColor3=C.card,BorderSizePixel=0,
+            AutoButtonColor=false,Text="AP",TextSize=15,Font=Enum.Font.GothamBold,TextColor3=C.cyan,ZIndex=24
+        })
+        corner(auto.icon,24)
+        auto.ring=stroke(auto.icon,C.muted,1.5)
+        auto.hint=make("TextLabel",auto.icon,{
+            AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,1,3),Size=UDim2.fromOffset(154,22),
+            BackgroundColor3=C.bg,BackgroundTransparency=0.15,BorderSizePixel=0,Text="",
+            TextColor3=C.white,TextSize=10,Font=Enum.Font.GothamMedium,Visible=false,ZIndex=25
+        })
+        corner(auto.hint,7)
+        auto.paint=function()
+            local on=auto.active or auto.pending
+            auto.icon.Text=auto.pending and "..." or "AP"
+            auto.icon.TextColor3=on and C.green or C.cyan
+            auto.ring.Color=on and C.green or C.muted
+            auto.icon.BackgroundColor3=on and Color3.fromRGB(25,65,57) or C.card
+            if auto.btn then auto.btn.Text=auto.pending and "AP: LERNEN" or (on and "AUTO PLAY: AN" or "AUTO PLAY: AUS") end
+            auto.hint.Visible=on
+        end
+        auto.report=function(short,detail)
+            auto.hint.Text=short
+            status.Text="Auto Play | "..detail
+            count.Text=string.format("Versuche: %d | HP-Rückgänge: %d",auto.tries,auto.changes)
+            if auto.lastState~=detail then
+                auto.lastState=detail
+                print("[INXV AUTOPLAY] "..detail)
+            end
+        end
+        auto.releaseAttack=function()
+            local p=auto.attackPoint
+            auto.attackPoint=nil
+            if p and auto.input then
+                pcall(function() auto.input:SendTouchEvent(987657,Enum.UserInputState.End.Value,p.X,p.Y) end)
+            end
+        end
+        auto.stopMotion=function()
+            releaseMove()
+            auto.releaseAttack()
+            auto.walkSince=nil
+            auto.walkPos=nil
+        end
+        auto.control=function()
+            if lockControl and lockOffset and currentView()==touchView and lockAllowed(lockControl) then return true end
+            local gameGui=pg:FindFirstChild("Game")
+            local touchGui=gameGui and gameGui:FindFirstChild("Touch")
+            local attack=touchGui and touchGui:FindFirstChild("Attack")
+            if not attack or not attack:IsA("GuiButton") or not lockAllowed(attack) then return false end
+            lockControl=attack
+            lockOffset=Vector2.new(0.5,0.5)
+            touchPoint=attack.AbsolutePosition+attack.AbsoluteSize*0.5
+            touchView=currentView()
+            updateLearnButtons()
+            return true
+        end
+        setAuto=function(v)
+            local wasPending=auto.pending
+            auto.active=false; auto.pending=false
+            auto.stopMotion()
+            auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.lastState=nil
+            if wasPending and followLearning then setFollow(false) end
+            if not v then
+                auto.paint()
+                status.Text="Auto Play aus"
+                return
+            end
+            if learning or diagnosing or movementProbe then
+                auto.paint(); status.Text="Lernen / Diagnose zuerst beenden."; return
+            end
+            if enabled then setAura(false) end
+            if rapid.enabled then setRapid(false) end
+            if followEnabled or followLearning then setFollow(false) end
+            if not auto.control() then
+                auto.paint(); status.Text="Auto Play: zuerst LOCK LERNEN."; return
+            end
+            if not followOrigin or currentView()~=followView then
+                auto.pending=true
+                setFollow(true)
+                auto.paint()
+                auto.hint.Text="Joystick einmal ziehen"
+                return
+            end
+            auto.active=true
+            auto.tries=0; auto.changes=0; auto.blocked={}
+            auto.nextScan=0; auto.nextAttack=0; auto.attackDelay=0.35
+            auto.retreatUntil=0; auto.lastProgress=os.clock()
+            auto.paint()
+            if not minimized then toggleMin() end
+            auto.report("Suche...","Aktiv | normale Spielsteuerung")
+        end
+        auto.btn=ctx.button(panel,"AUTO PLAY: AUS",12,0,128,30,function() setAuto(not (auto.active or auto.pending)) end,pageConnections,C.card,C.cyan)
+        auto.btn.TextSize=10
+        bind(auto.icon.Activated,function() if alive and not dead then setAuto(not (auto.active or auto.pending)) end end,pageConnections)
+        bind(UIS.WindowFocusReleased,function() if auto.active or auto.pending then setAuto(false) end end,pageConnections)
+        auto.health=function(h)
+            if h and h.MaxHealth>0 then return h.Health/h.MaxHealth end
+            return nil
+        end
+        auto.pick=function(c,r)
+            local best,bestScore=nil,math.huge
+            local now=os.clock()
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p~=player and (auto.blocked[p] or 0)<=now then
+                    local model,tr,h=resolvePlayer(p)
+                    if model and tr and model~=c and not model:FindFirstChildOfClass("ForceField") then
+                        local offset=tr.Position-r.Position
+                        local d=offset.Magnitude
+                        if d<=auto.range and d>0.1 and math.abs(offset.Y)<5 then
+                            local hp=auto.health(h)
+                            local score=d+(hp or 0.65)*7
+                            local ray=RaycastParams.new()
+                            ray.FilterType=Enum.RaycastFilterType.Exclude
+                            ray.FilterDescendantsInstances={c,model}
+                            ray.RespectCanCollide=true
+                            if WS:Raycast(r.Position,offset,ray) then score=score+12 end
+                            if auto.target and auto.target.player==p then score=score-6 end
+                            if score<bestScore then bestScore=score; best={player=p,model=model,root=tr,h=h} end
+                        end
+                    end
+                end
+            end
+            return best
+        end
+        auto.skip=function(reason)
+            if auto.target then auto.blocked[auto.target.player]=os.clock()+5 end
+            auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0
+            auto.stopMotion()
+            auto.report("Zielwechsel",reason)
+        end
+        auto.walk=function(c,r,model,delta)
+            local flat=Vector3.new(delta.X,0,delta.Z)
+            if flat.Magnitude<0.7 then releaseMove(); auto.walkSince=nil; return true end
+            local camera=WS.CurrentCamera
+            if not camera or not joystickSafe(followOrigin) then releaseMove(); return false end
+            local f=camera.CFrame.LookVector
+            f=Vector3.new(f.X,0,f.Z)
+            if f.Magnitude<0.01 then releaseMove(); return false end
+            f=f.Unit
+            local right=Vector3.new(-f.Z,0,f.X)
+            local dir=flat.Unit
+            local ray=RaycastParams.new()
+            ray.FilterType=Enum.RaycastFilterType.Exclude
+            ray.FilterDescendantsInstances={c,model}
+            ray.RespectCanCollide=true
+            local checkDistance=math.min(4,flat.Magnitude)
+            local ground=WS:Raycast(r.Position,Vector3.new(0,-7,0),ray)
+            local function clear(d)
+                if WS:Raycast(r.Position,d*checkDistance,ray) then return false end
+                if ground and not WS:Raycast(r.Position+d*checkDistance,Vector3.new(0,-9,0),ray) then return false end
+                return true
+            end
+            if not clear(dir) then
+                local side=Vector3.new(-dir.Z,0,dir.X)
+                local left=(dir*0.55+side*0.84).Unit
+                local rightDir=(dir*0.55-side*0.84).Unit
+                if clear(left) then dir=left elseif clear(rightDir) then dir=rightDir else releaseMove(); return false end
+            end
+            local strength=math.clamp(flat.Magnitude/3,0.40,1)
+            local point=followOrigin+Vector2.new(dir:Dot(right),-dir:Dot(f))*followRadius*strength
+            point=Vector2.new(math.clamp(point.X,1,followView.X*0.44),math.clamp(point.Y,followView.Y*0.48,followView.Y-2))
+            moveService=moveService or game:GetService("VirtualInputManager")
+            if not moveHeld then
+                moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.Begin.Value,followOrigin.X,followOrigin.Y)
+                moveHeld=true; moveLast=followOrigin
+                auto.walkSince=os.clock(); auto.walkPos=r.Position
+            end
+            if (point-moveLast).Magnitude>1 then
+                moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.Change.Value,point.X,point.Y)
+                moveLast=point
+            end
+            if not auto.walkPos or (r.Position-auto.walkPos).Magnitude>=0.65 then
+                auto.walkPos=r.Position; auto.walkSince=os.clock()
+            elseif auto.walkSince and os.clock()-auto.walkSince>1.8 then
+                releaseMove(); return false
+            end
+            return true
+        end
+        auto.step=function()
+            local now=os.clock()
+            if auto.attackPoint and now>=auto.releaseAt then auto.releaseAttack() end
+            if not minimized or not menuClear() then auto.stopMotion(); auto.engaged=nil; auto.report("Pause","Menü geöffnet"); return end
+            if not followOrigin or currentView()~=followView then setAuto(false); status.Text="Auto Play: Joystick neu lernen."; return end
+            if not auto.control() then auto.stopMotion(); auto.engaged=nil; auto.report("Pause","Angriffstaste nicht sichtbar"); return end
+            local c,r,h=resolvePlayer(player)
+            if not c or not r or (h and h.Health<=0) then
+                auto.stopMotion(); auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0
+                auto.report("Respawn","Warte auf Spielfigur"); return
+            end
+            if auto.char~=c then auto.char=c; auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0 end
+            local t=auto.target
+            if now>=auto.nextScan or not t or not t.root.Parent then
+                auto.nextScan=now+0.20
+                local picked=auto.pick(c,r)
+                if not t or not picked or picked.player~=t.player or picked.model~=t.model then
+                    auto.releaseAttack()
+                    auto.hp=picked and picked.h and picked.h.Health or nil
+                    auto.engaged=nil; auto.attackDelay=0.35
+                    auto.lastProgress=now
+                end
+                auto.target=picked; t=picked
+            end
+            if not t or not t.root.Parent or (t.h and t.h.Health<=0) then
+                auto.stopMotion(); auto.target=nil; auto.engaged=nil; auto.report("Suche...","Kein erreichbarer Gegner"); return
+            end
+            local offset=t.root.Position-r.Position
+            local d=offset.Magnitude
+            local flat=Vector3.new(offset.X,0,offset.Z)
+            local hp=t.h and t.h.Health or nil
+            if hp and auto.hp and hp<auto.hp then
+                auto.changes=auto.changes+1; auto.lastProgress=now
+                auto.attackDelay=math.max(0.25,auto.attackDelay-0.025)
+            end
+            auto.hp=hp
+            local own=auto.health(h)
+            if own and own<=0.28 and now>=auto.retreatUntil then auto.retreatUntil=now+1.5 end
+            if now<auto.retreatUntil then
+                auto.releaseAttack(); auto.engaged=nil
+                if flat.Magnitude>0.1 then auto.walk(c,r,t.model,-flat.Unit*6) else releaseMove() end
+                auto.report("Rückzug","Wenig Leben | Abstand gewinnen"); return
+            end
+            local ray=RaycastParams.new()
+            ray.FilterType=Enum.RaycastFilterType.Exclude
+            ray.FilterDescendantsInstances={c,t.model}
+            ray.RespectCanCollide=true
+            local lineClear=not WS:Raycast(r.Position,offset,ray)
+            if d>auto.reach or math.abs(offset.Y)>3 or not lineClear then
+                auto.releaseAttack(); auto.engaged=nil
+                if not auto.walk(c,r,t.model,offset) then auto.skip("Weg blockiert / kein Lauf-Fortschritt"); return end
+                auto.report("Verfolgt "..t.player.Name,string.format("Verfolgen | %.1f Studs",d)); return
+            end
+            releaseMove(); auto.walkSince=nil; auto.walkPos=nil
+            if not auto.engaged then auto.engaged=now; auto.lastProgress=now; auto.nextAttack=now end
+            if hp and now-auto.lastProgress>3 then auto.skip("Keine beobachtete HP-Änderung"); return end
+            if not hp and now-auto.engaged>5 then auto.skip("Keine HP-Daten | nächstes Ziel"); return end
+            if now>=auto.nextAttack and not auto.attackPoint then
+                local pos,size=lockControl.AbsolutePosition,lockControl.AbsoluteSize
+                local p=pos+Vector2.new(size.X*lockOffset.X,size.Y*lockOffset.Y)
+                if lockAt(p)~=lockControl then auto.report("Pause","Angriffstaste verdeckt"); return end
+                auto.input=auto.input or game:GetService("VirtualInputManager")
+                auto.attackPoint=p; auto.releaseAt=now+0.045
+                auto.input:SendTouchEvent(987657,Enum.UserInputState.Begin.Value,p.X,p.Y)
+                auto.tries=auto.tries+1
+                if hp and now-auto.lastProgress>1.25 then auto.attackDelay=math.min(0.6,auto.attackDelay+0.035) end
+                auto.nextAttack=now+auto.attackDelay
+            end
+            auto.report("Angriff "..t.player.Name,hp and "Angriff | HP beobachten" or "Angriff | HP nicht verfügbar")
+        end
+        auto.paint()
         -- Read-only movement probe: compare local-player model parts during manual walking.
         local movementBtn
         local probeEntries={}
@@ -3474,6 +3740,7 @@ local upgradeKill={
             table.clear(probeEntries)
         end
         local function startMovementProbe()
+            if auto.active or auto.pending then setAuto(false) end
             if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(true); return end
             if followEnabled or followLearning then setFollow(false) end
@@ -3571,6 +3838,7 @@ local upgradeKill={
         extStart=ctx.button(externalWindow,"Fremdcode ausdrücklich starten",14,272,316,40,function()
             if externalBusy or not selectedExternal or not alive or dead then return end
             local entry=externalScripts[selectedExternal]
+            if auto.active or auto.pending then setAuto(false) end
             if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(false) end
             externalBusy=true
@@ -3619,7 +3887,8 @@ local upgradeKill={
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-148,24)
             rect(rapidModeBtn,w-132,4,120,24)
-            rect(note,12,30,w-24,36)
+            rect(note,12,30,w-156,36)
+            rect(auto.btn,w-140,31,128,30)
             if wide then
                 local slot=(w-64)/6
                 rect(auraBtn,12,70,slot,44)
@@ -3652,7 +3921,14 @@ local upgradeKill={
         local worker=task.spawn(function()
             while alive and not dead do
                 local started=os.clock()
-                if movementProbe then
+                if auto.active then
+                    local ok,err=pcall(auto.step)
+                    if not ok then
+                        setAuto(false)
+                        status.Text="Auto Play Fehler | Log prüfen"
+                        warn("[INXV AUTOPLAY] "..tostring(err))
+                    end
+                elseif movementProbe then
                     local ok,err=pcall(movementProbeStep)
                     if not ok then
                         stopMovementProbe(false)
@@ -3749,11 +4025,13 @@ local upgradeKill={
                 end
                 -- Limit to approximately 20 attack requests per second, including touch hold time.
                 local remaining=interval-(os.clock()-started)
-                task.wait(enabled and math.max(0.001,remaining) or (diagnosing and 0.20 or 0.10))
+                task.wait((enabled or auto.active) and math.max(0.001,remaining) or (diagnosing and 0.20 or 0.10))
             end
         end)
         return function()
             alive=false; enabled=false; epoch=epoch+1
+            auto.active=false; auto.pending=false; auto.stopMotion()
+            if auto.icon.Parent then auto.icon:Destroy() end
             rapid.enabled=false; rapidStopInput()
             followEnabled=false; followLearning=false; followLearnToken=followLearnToken+1
             releaseMove()
@@ -4308,13 +4586,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 6 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 0 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 6 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 0 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
