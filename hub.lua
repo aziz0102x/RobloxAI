@@ -1,4 +1,4 @@
--- Inxv Hub v10.3 Beta | Mobile-first module launcher
+-- Inxv Hub v10.4 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 0 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 0 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2548,6 +2548,8 @@ local upgradeKill={
         local lastToolEvent=-math.huge
         local touchPoint,touchView,touchHeld,touchService=nil,nil,nil,nil
         local touchBtn,lockBtn
+        local rapid={enabled=false,input=nil,dispatch=false,budget=0,stamps={},total=0,id=987656}
+        local setRapid
         local lockControl=nil
         local lockOffset=nil
         local learningMode="world"
@@ -2573,6 +2575,7 @@ local upgradeKill={
         end
         local function setAura(v)
             if v and movementProbe then stopMovementProbe(false) end
+            if v and rapid.enabled then setRapid(false) end
             if v and learning then status.Text="Touch-Auswahl zuerst abschließen."; return end
             if v and diagnosing then status.Text="Diagnose erst beenden."; return end
             if v and (followEnabled or followLearning) then setFollow(false) end
@@ -2725,6 +2728,7 @@ local upgradeKill={
             print("[INXV DIAG] Angriffstaste: "..(attack and attack:GetFullName() or "keine eindeutige erkannt"))
         end
         local function startDiagnostic()
+            if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(false) end
             if followEnabled or followLearning then setFollow(false) end
             if diagnosing then clearDiagnostic(); status.Text="Diagnose beendet | Log öffnen."; return end
@@ -2839,6 +2843,7 @@ local upgradeKill={
             lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN"
         end
         local function learnTouch(mode)
+            if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(false) end
             if followEnabled or followLearning then setFollow(false) end
             if diagnosing then clearDiagnostic() end
@@ -2947,6 +2952,85 @@ local upgradeKill={
         lockBtn.TextSize=11
         diagBtn=ctx.button(panel,"DIAGNOSE: AUS",12,0,130,44,startDiagnostic,pageConnections,C.card)
         diagBtn.TextSize=12
+        -- Hold-to-repeat on the manually calibrated native attack control.
+        local rapidBtn
+        local function rapidStopInput()
+            rapid.input=nil; rapid.budget=0
+        end
+        setRapid=function(v)
+            rapidStopInput()
+            if v and (not lockControl or not lockOffset or not touchPoint or currentView()~=touchView) then
+                rapid.enabled=false
+                rapidBtn.Text="100 CPS: AUS"
+                status.Text="Zuerst LOCK LERNEN und Angriffstaste antippen."
+                return
+            end
+            if v and (learning or diagnosing or movementProbe) then
+                status.Text="Lernen / Diagnose zuerst beenden."; return
+            end
+            if v and enabled then setAura(false) end
+            rapid.enabled=v
+            rapid.total=0; table.clear(rapid.stamps)
+            rapidBtn.Text=v and "100 CPS: AN" or "100 CPS: AUS"
+            rapidBtn.TextColor3=v and C.green or C.white
+            status.Text=v and "Angriffstaste gedrückt halten | 100 CPS Ziel" or "Rapid Fire aus"
+            if v and not minimized then toggleMin() end
+        end
+        rapidBtn=ctx.button(panel,"100 CPS: AUS",12,0,100,44,function() setRapid(not rapid.enabled) end,pageConnections,C.card)
+        rapidBtn.TextSize=11
+        bind(UIS.TouchStarted,function(input)
+            if not alive or dead or not rapid.enabled or rapid.dispatch or rapid.input or not minimized then return end
+            if currentView()~=touchView or not lockControl then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            if lockAt(p)~=lockControl then return end
+            rapid.input=input; rapid.budget=0
+        end,pageConnections)
+        bind(UIS.TouchEnded,function(input)
+            if rapid.input==input then rapidStopInput() end
+        end,pageConnections)
+        bind(UIS.TouchMoved,function(input)
+            if rapid.input~=input then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            if lockAt(p)~=lockControl then rapidStopInput() end
+        end,pageConnections)
+        bind(UIS.WindowFocusReleased,function() rapidStopInput() end,pageConnections)
+        bind(game:GetService("RunService").Heartbeat,function(dt)
+            if not alive or dead or not rapid.enabled or not rapid.input then return end
+            if not minimized or currentView()~=touchView or not lockControl or not lockAllowed(lockControl) or not lockOffset then
+                rapidStopInput(); return
+            end
+            if rapid.input.UserInputState==Enum.UserInputState.End or rapid.input.UserInputState==Enum.UserInputState.Cancel then rapidStopInput(); return end
+            local pos,size=lockControl.AbsolutePosition,lockControl.AbsoluteSize
+            local p=pos+Vector2.new(size.X*lockOffset.X,size.Y*lockOffset.Y)
+            if lockAt(p)~=lockControl then rapidStopInput(); return end
+            rapid.budget=math.min(4,rapid.budget+math.min(dt,0.04)*100)
+            local pulses=math.floor(rapid.budget)
+            rapid.budget=rapid.budget-pulses
+            if pulses==0 then return end
+            local now=os.clock()
+            while rapid.stamps[1] and now-rapid.stamps[1]>=1 do table.remove(rapid.stamps,1) end
+            pulses=math.min(pulses,100-#rapid.stamps)
+            rapid.dispatch=true
+            local ok,err=pcall(function()
+                touchService=touchService or game:GetService("VirtualInputManager")
+                for _=1,pulses do
+                    if not rapid.enabled or not rapid.input or not alive or dead then break end
+                    touchService:SendTouchEvent(rapid.id,Enum.UserInputState.Begin.Value,p.X,p.Y)
+                    touchService:SendTouchEvent(rapid.id,Enum.UserInputState.End.Value,p.X,p.Y)
+                    rapid.total=rapid.total+1
+                    rapid.stamps[#rapid.stamps+1]=os.clock()
+                end
+            end)
+            rapid.dispatch=false
+            if not ok then
+                if touchService then pcall(function() touchService:SendTouchEvent(rapid.id,Enum.UserInputState.End.Value,p.X,p.Y) end) end
+                setRapid(false)
+                status.Text="Rapid Fire nicht verfügbar | Log prüfen"
+                warn("[INXV RAPID] "..tostring(err))
+                return
+            end
+            count.Text="Rapid: "..#rapid.stamps.." / 100 CPS | Eingaben: "..rapid.total
+        end,pageConnections)
         -- Standalone movement toggle; no direct position or attack writes.
         local followRange=10
         local behindDistance=3
@@ -3334,6 +3418,7 @@ local upgradeKill={
             table.clear(probeEntries)
         end
         local function startMovementProbe()
+            if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(true); return end
             if followEnabled or followLearning then setFollow(false) end
             if enabled then setAura(false) end
@@ -3430,6 +3515,7 @@ local upgradeKill={
         extStart=ctx.button(externalWindow,"Fremdcode ausdrücklich starten",14,272,316,40,function()
             if externalBusy or not selectedExternal or not alive or dead then return end
             local entry=externalScripts[selectedExternal]
+            if rapid.enabled then setRapid(false) end
             if movementProbe then stopMovementProbe(false) end
             externalBusy=true
             updateExternalSelection()
@@ -3478,12 +3564,13 @@ local upgradeKill={
             rect(heading,12,4,w-24,24)
             rect(note,12,30,w-24,36)
             if wide then
-                local quarter=(w-56)/5
-                rect(auraBtn,12,70,quarter,44)
-                rect(lockBtn,20+quarter,70,quarter,44)
-                rect(touchBtn,28+2*quarter,70,quarter,44)
-                rect(diagBtn,36+3*quarter,70,quarter,44)
-                rect(followButton,44+4*quarter,70,quarter,44)
+                local slot=(w-64)/6
+                rect(auraBtn,12,70,slot,44)
+                rect(lockBtn,20+slot,70,slot,44)
+                rect(touchBtn,28+2*slot,70,slot,44)
+                rect(diagBtn,36+3*slot,70,slot,44)
+                rect(followButton,44+4*slot,70,slot,44)
+                rect(rapidBtn,52+5*slot,70,slot,44)
                 rect(status,12,117,w-24,30)
                 rect(count,12,148,w-24,20)
             else
@@ -3492,7 +3579,8 @@ local upgradeKill={
                 rect(lockBtn,20+half,70,half,44)
                 rect(touchBtn,12,122,half,44)
                 rect(diagBtn,20+half,122,half,44)
-                rect(followButton,12,174,w-24,44)
+                rect(followButton,12,174,half,44)
+                rect(rapidBtn,20+half,174,half,44)
                 rect(status,12,224,w-24,30)
                 rect(count,12,258,w-24,20)
             end
@@ -3609,6 +3697,7 @@ local upgradeKill={
         end)
         return function()
             alive=false; enabled=false; epoch=epoch+1
+            rapid.enabled=false; rapidStopInput()
             followEnabled=false; followLearning=false; followLearnToken=followLearnToken+1
             releaseMove()
             movementProbe=false
@@ -4162,13 +4251,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 3 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 4 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 3 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 4 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
