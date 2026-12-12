@@ -1,4 +1,4 @@
--- Inxv Hub v12.8 Beta | Mobile-first module launcher
+-- Inxv Hub v12.9 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 2 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 2 . 9 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2409,7 +2409,7 @@ local desert={
 }
 table.insert(modules,desert)
 local criminal={
-    id="criminal-simulator",title="Criminal Simulator",description="Fallbremse / Inf Jump / ESP",icon="C",
+    id="criminal-simulator",title="Criminal Simulator",description="Loot TP / Inf Jump / ESP",icon="C",
     places={[83048653078891]=true},universe=10769851460,
     build=function(ctx)
         local panel=section(ctx.body)
@@ -2707,6 +2707,94 @@ local criminal={
                 if not keep[o] then v.highlight:Destroy(); v.billboard:Destroy(); marks[o]=nil end
             end
         end
+        local lootBusy=false
+        local lootResult=nil
+        local lootResultUntil=0
+        local lootButton
+        local function lootReport(msg)
+            lootResult=msg; lootResultUntil=os.clock()+8
+            status.Text=msg
+            print("[INXV LOOT TP] "..msg)
+        end
+        local function bringLoot()
+            if lootBusy or not alive or dead then return end
+            if game.GameId~=10769851460 and game.PlaceId~=83048653078891 then lootReport("Falsches Spiel"); return end
+            local ch,h,root=character()
+            if not root then lootReport("Keine aktive Spielfigur"); return end
+            seed()
+            local found={}
+            local function offer(obj,part)
+                if not obj or not part or not part:IsA("BasePart") or not obj:IsDescendantOf(WS) or obj:IsDescendantOf(ch) then return end
+                local assembly=part.AssemblyRootPart
+                if not assembly or assembly.Anchored or not assembly:IsDescendantOf(WS) then return end
+                if assembly~=obj and not assembly:IsDescendantOf(obj) then return end
+                local ancestor=assembly
+                while ancestor and ancestor~=WS do
+                    if ancestor:IsA("Model") and (Players:GetPlayerFromCharacter(ancestor) or ancestor:FindFirstChildOfClass("Humanoid")) then return end
+                    ancestor=ancestor.Parent
+                end
+                for _,p in ipairs(assembly:GetConnectedParts(true)) do
+                    if p.Anchored or (p~=obj and not p:IsDescendantOf(obj)) then return end
+                end
+                if assembly.Size.Magnitude>15 or assembly.AssemblyMass>150 then return end
+                local d=(assembly.Position-root.Position).Magnitude
+                if d>5 and d<=350 then found[assembly]=d end
+            end
+            for obj in pairs(candidates) do
+                if obj.Parent and obj:IsDescendantOf(WS) then
+                    if obj:IsA("Tool") then
+                        offer(obj,anchor(obj))
+                    elseif obj:IsA("ProximityPrompt") and obj.Enabled and kind(obj)=="LOOT" then
+                        local host=obj.Parent
+                        if host then
+                            local part=anchor(host)
+                            local container=host:IsA("Attachment") and part or host
+                            if container then offer(container,part) end
+                        end
+                    end
+                end
+            end
+            for _,tag in ipairs({"Loot","Collectible","Pickup","LootItem"}) do
+                for _,obj in ipairs(CS:GetTagged(tag)) do
+                    if obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Tool") then offer(obj,anchor(obj)) end
+                end
+            end
+            local list={}
+            for part,d in pairs(found) do list[#list+1]={part=part,d=d} end
+            table.sort(list,function(x,y) return x.d<y.d end)
+            if #list==0 then lootReport("Kein beweglicher Loot im Radius"); return end
+            lootBusy=true
+            lootButton.Text="LOOT TP: ... "
+            local moved={}
+            for i=1,math.min(8,#list) do
+                local part=list[i].part
+                local offset=Vector3.new(((i-1)%3-1)*2.5,0,-4-math.floor((i-1)/3)*2.5)
+                local dest=root.CFrame:PointToWorldSpace(offset)
+                local ok=pcall(function()
+                    part.CFrame=CFrame.new(dest)*part.CFrame.Rotation
+                end)
+                if ok then moved[#moved+1]={part=part,dest=dest} end
+            end
+            lootReport(string.format("TP angefordert: %d | pruefe Position",#moved))
+            task.delay(1.5,function()
+                if not alive or dead then return end
+                local stayed,removed=0,0
+                for _,item in ipairs(moved) do
+                    if not item.part:IsDescendantOf(WS) then removed=removed+1
+                    elseif (item.part.Position-item.dest).Magnitude<=8 then stayed=stayed+1 end
+                end
+                lootBusy=false; lootButton.Text="LOOT TP"
+                lootReport(string.format("Lokal nahe: %d/%d | Entfernt: %d",stayed,#moved,removed))
+            end)
+        end
+        lootButton=ctx.button(panel,"LOOT TP",12,0,120,34,function()
+            local ok,err=pcall(bringLoot)
+            if not ok then
+                lootBusy=false; lootButton.Text="LOOT TP"
+                lootReport("TP Fehler | Log pruefen")
+                warn("[INXV LOOT TP] "..tostring(err))
+            end
+        end,pageConnections,C.card,C.cyan)
         local fallSample=nil
         local fallResult=nil
         local function descentStep()
@@ -2820,18 +2908,19 @@ local criminal={
         back.TextSize=12
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
-            rect(heading,12,4,w-24,24)
-            rect(sub,12,29,w-24,22)
+            rect(heading,12,2,w-24,24)
+            rect(sub,12,25,w-24,18)
             local half=(w-32)/2
-            rect(controls.fall,12,55,half,36)
-            rect(controls.jump,20+half,55,half,36)
-            rect(controls.npc,12,98,half,36)
-            rect(controls.loot,20+half,98,half,36)
-            rect(toggle,12,141,half,30)
+            rect(controls.fall,12,45,half,29)
+            rect(controls.jump,20+half,45,half,29)
+            rect(controls.npc,12,79,half,29)
+            rect(controls.loot,20+half,79,half,29)
+            rect(lootButton,12,113,w-24,31)
+            rect(toggle,12,149,half,28)
             toggle.TextSize=11
-            rect(back,20+half,141,half,30)
-            rect(status,12,175,w-24,22)
-            rect(count,12,198,w-24,22)
+            rect(back,20+half,149,half,28)
+            rect(status,12,179,w-24,22)
+            rect(count,12,201,w-24,20)
         end
         fit()
         paint()
@@ -2854,6 +2943,7 @@ local criminal={
                     end
                 end
                 if not active then count.Text=string.format("NPC: %d | Loot: %d",espCount.npc,espCount.loot) end
+                if lootResult and os.clock()<lootResultUntil then status.Text=lootResult end
                 task.wait(0.20)
             end
         end)
@@ -4166,13 +4256,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 8 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 9 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 8 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 9 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
