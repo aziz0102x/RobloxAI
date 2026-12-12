@@ -1,4 +1,4 @@
--- Inxv Hub v10.1 Beta | Mobile-first module launcher
+-- Inxv Hub v10.2 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 0 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 0 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -3375,7 +3375,7 @@ local upgradeKill={
         movementBtn=ctx.button(panel,"BEWEGUNG TESTEN",12,0,120,40,startMovementProbe,pageConnections,C.card,C.cyan)
         movementBtn.TextSize=10
         local externalScripts={
-            {name="NoLimit Hub",url="https://raw.githubusercontent.com/NoLimit030/nolimit/refs/heads/main/nolimitFertig",info="Auto Combat / ESP | als keyless gelistet"},
+            {name="yt",url="https://raw.githubusercontent.com/NoLimit030/nolimit/refs/heads/main/nolimitFertig",info="Auto Combat / ESP | als keyless gelistet"},
             {name="RenrenHub V3",url="https://raw.githubusercontent.com/rendays666/renrenscript/refs/heads/main/renrenhub%20%2B1UPGRADE%20per%20kill.lua",info="Aim Lock / ESP | verschleierter Fremdcode"}
         }
         local externalBusy=false
@@ -4161,13 +4161,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 1 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 2 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 1 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 2 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
