@@ -1,4 +1,4 @@
--- Inxv Hub v11.0 Beta | Mobile-first module launcher
+-- Inxv Hub v11.1 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 1 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 1 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2507,303 +2507,38 @@ local criminal={
 }
 table.insert(modules,criminal)
 local upgradeKill={
-    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="Auto Play / KillAura / Follow",icon="K",
+    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="Adaptive Auto Play",icon="K",
     places={[111681148421900]=true},universe=10776896401,
     build=function(ctx)
         local panel=section(ctx.body)
         local alive=true
-        local enabled=false
-        local auto={active=false,pending=false,tries=0,changes=0,blocked={},range=30,reach=4.5}
+        local auto={active=false,pending=false,tries=0,changes=0,blocked={},range=30,reach=4.5,calibrationToken=0}
         local setAuto
-        local followEnabled=false
-        local followLearning=false
-        local setFollow
-        local movementProbe=false
-        local stopMovementProbe
-        local radius=20
-        local interval=1/20
-        local scanInterval=0.20
-        local nextTargetScan=0
-        local targetList={}
-        local targetCursor=0
-        local scanCharacter=nil
-        local scanRoot=nil
-        local recentAttempts={}
-        local function attemptsPerSecond()
-            local now=os.clock()
-            while recentAttempts[1] and now-recentAttempts[1]>=1 do table.remove(recentAttempts,1) end
-            return #recentAttempts
-        end
-        local attackCount=0
-        local heldTool=nil
-        local epoch=0
-        local cachedButton=nil
-        local nextScan=0
-        local observedTool=nil
-        local observedConnection=nil
-        local actualActivations=0
-        local diagnosing=false
-        local diagEpoch=0
-        local diagConnections={}
-        local diagBtn
-        local lastNearby={}
-        local lastToolEvent=-math.huge
-        local touchPoint,touchView,touchHeld,touchService=nil,nil,nil,nil
-        local touchBtn,lockBtn
-        local rapid={enabled=false,input=nil,dispatch=false,budget=0,stamps={},total=0,mode="Press",lastLog=0}
-        local setRapid
-        local lockControl=nil
-        local lockOffset=nil
-        local learningMode="world"
-        local learning=false
-        local learnEpoch=0
-        local touchId=987654
-        local heading=label(panel,"INXV / KILLAURA",12,8,270,24,14,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Gegner: warte auf Scan | Dauerschlag unabhängig vom Ziel.",12,42,270,45,13,C.white)
+        local lockControl,lockOffset,touchView=nil,nil,nil
+        local followOrigin,followView,followRadius=nil,nil,nil
+        local followLearnInput,followLearnStart,followLearnMax=nil,nil,0
+        local moveService,moveHeld,moveLast=nil,false,nil
+        local moveTouchId=987655
+        local modelCache={}
+        local heading=label(panel,"INXV / AUTO PLAY",12,8,270,24,16,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Adaptiver Modus: Gegner bewerten, Hindernisse umgehen und HP-Veränderungen beobachten.",12,42,270,45,12,C.white)
         note.TextWrapped=true
-        local status=label(panel,"KillAura aus",12,0,270,35,12,C.muted)
+        local status=label(panel,"Auto Play aus",12,0,270,35,12,C.muted)
         status.TextWrapped=true
-        local count=label(panel,"Versuche: 0 | Tool-Events: 0",12,0,270,22,11,C.muted)
-        local auraBtn
-        local function releaseTool()
-            local tool=heldTool
-            heldTool=nil
-            if tool then pcall(function() tool:Deactivate() end) end
-        end
-        local function releaseTouch()
-            local p=touchHeld
-            touchHeld=nil
-            if p and touchService then pcall(function() touchService:SendTouchEvent(touchId,Enum.UserInputState.End.Value,p.X,p.Y) end) end
-        end
-        local function setAura(v)
-            if v and (auto.active or auto.pending) then setAuto(false) end
-            if v and movementProbe then stopMovementProbe(false) end
-            if v and rapid.enabled then setRapid(false) end
-            if v and learning then status.Text="Touch-Auswahl zuerst abschließen."; return end
-            if v and diagnosing then status.Text="Diagnose erst beenden."; return end
-            if v and (followEnabled or followLearning) then setFollow(false) end
-            enabled=v
-            epoch=epoch+1
-            releaseTool()
-            releaseTouch()
-            if v then
-                attackCount=0; actualActivations=0; cachedButton=nil; nextScan=0
-                table.clear(recentAttempts)
-                targetList={}; targetCursor=0; nextTargetScan=0; scanCharacter=nil; scanRoot=nil
-                count.Text="Versuche: 0 | Tool-Events: 0"
+        local count=label(panel,"Angriffsversuche: 0 | Beobachtete HP-Rückgänge: 0",12,0,270,22,11,C.muted)
+        count.TextWrapped=true
+        local function releaseMove()
+            if moveHeld and moveService and moveLast then
+                pcall(function() moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.End.Value,moveLast.X,moveLast.Y) end)
             end
-            auraBtn.Text=v and "KILLAURA: AN" or "KILLAURA: AUS"
-            auraBtn.TextColor3=v and C.green or C.white
-            status.Text=v and "Warte auf ausgerüstete Waffe ..." or "KillAura aus"
-        end
-        local function watchTool(tool)
-            if observedTool==tool then return end
-            if observedConnection then observedConnection:Disconnect(); observedConnection=nil end
-            observedTool=tool
-            if tool then
-                observedConnection=tool.Activated:Connect(function()
-                    if not alive then return end
-                    if enabled or diagnosing then
-                        actualActivations=actualActivations+1; lastToolEvent=os.clock()
-                    end
-                    if diagnosing then print("[INXV ATTACK] Tool.Activated | "..tool:GetFullName()) end
-                end)
-            end
+            moveHeld=false; moveLast=nil
         end
         local function norm(value)
             return string.lower(tostring(value or "")):gsub("[%s_%-%p]","")
         end
-        local attackNames={attack=true,attackbutton=true,attackbtn=true,hit=true,hitbutton=true,hitbtn=true,swing=true,swingbutton=true,
-            slash=true,slashbutton=true,punch=true,punchbutton=true,m1=true,m1button=true,primaryattack=true,meleeattack=true,angriff=true,angreifen=true,schlagen=true}
-        local function visibleAttack(button)
-            if not button or not button.Parent or not button:IsA("GuiButton") or button:IsDescendantOf(gui) then return false end
-            local item=button
-            while item and item~=pg do
-                local n=norm(item.Name)
-                if n:find("autoattack",1,true) or n:find("shop",1,true) or n:find("purchase",1,true) or n:find("gamepass",1,true) or n:find("robux",1,true) or n:find("premium",1,true) or n:find("buy",1,true) then return false end
-                if item:IsA("GuiObject") then
-                    if not item.Visible then return false end
-                    if item:IsA("TextButton") or item:IsA("TextLabel") then
-                        local t=norm(item.Text)
-                        if t:find("autoattack",1,true) or t:find("robux",1,true) or t:find("buy",1,true) or t:find("kaufen",1,true) then return false end
-                    end
-                elseif item:IsA("ScreenGui") and not item.Enabled then return false end
-                item=item.Parent
-            end
-            if item~=pg or not button.Active or button.AbsoluteSize.X<1 or button.AbsoluteSize.Y<1 then return false end
-            for _,child in ipairs(button:GetDescendants()) do
-                if child:IsA("TextLabel") or child:IsA("TextButton") then
-                    local t=norm(child.Text)
-                    if t:find("autoattack",1,true) or t:find("robux",1,true) or t:find("buy",1,true) or t:find("kaufen",1,true) then return false end
-                end
-            end
-            return attackNames[norm(button.Name)]==true or (button:IsA("TextButton") and attackNames[norm(button.Text)]==true)
-        end
-        local function attackButton()
-            if visibleAttack(cachedButton) then return cachedButton end
-            cachedButton=nil
-            if os.clock()<nextScan then return nil end
-            nextScan=os.clock()+1
-            local found=nil
-            for _,obj in ipairs(pg:GetDescendants()) do
-                if obj:IsA("GuiButton") and visibleAttack(obj) then
-                    if found then return nil end
-                    found=obj
-                end
-            end
-            cachedButton=found
-            return found
-        end
-        local enemyNames={enemies=true,enemy=true,npcs=true,bots=true,monsters=true,mobs=true,zombies=true,opponents=true,combatants=true}
-        local function enemyNPC(model)
-            if Players:GetPlayerFromCharacter(model) then return false end
-            if model:GetAttribute("Hostile")==true or model:GetAttribute("IsEnemy")==true then return true end
-            local item=model
-            while item and item~=WS do
-                local n=norm(item.Name)
-                if enemyNames[n] or n:match("^enemy%d*$") or n:match("^bot%d*$") or n:match("^zombie%d*$") then return true end
-                item=item.Parent
-            end
-            return false
-        end
-        local function nearest(c,r)
-            local targets={}
-            local params=RaycastParams.new()
-            params.FilterType=Enum.RaycastFilterType.Exclude
-            params.FilterDescendantsInstances={c}
-            local overlap=OverlapParams.new()
-            overlap.FilterType=Enum.RaycastFilterType.Exclude
-            overlap.FilterDescendantsInstances={c}
-            local seen={}
-            local humans,npcs,unknown=0,0,0
-            local nearby={}
-            local function consider(model,isPlayer)
-                if not model or model==c or seen[model] then return end
-                seen[model]=true
-                local h=model:FindFirstChildOfClass("Humanoid")
-                local root=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-                if not h or h.Health<=0 or not root or not root:IsA("BasePart") then return end
-                local offset=root.Position-r.Position
-                local d=offset.Magnitude
-                if d>radius or d<0.05 then return end
-                local hostile=isPlayer or enemyNPC(model)
-                if isPlayer then humans=humans+1 elseif hostile then npcs=npcs+1 else unknown=unknown+1 end
-                nearby[#nearby+1]={name=model:GetFullName(),distance=d,kind=isPlayer and "Spieler" or (hostile and "NPC" or "unbekannt")}
-                if not hostile or model:FindFirstChildOfClass("ForceField") then return end
-                local hit=WS:Raycast(r.Position,offset,params)
-                if hit and not hit.Instance:IsDescendantOf(model) then return end
-                targets[#targets+1]={root=root,model=model,distance=d}
-            end
-            for _,p in ipairs(Players:GetPlayers()) do
-                if p~=player then consider(p.Character,true) end
-            end
-            for _,part in ipairs(WS:GetPartBoundsInRadius(r.Position,radius,overlap)) do
-                local model=part:FindFirstAncestorOfClass("Model")
-                while model and not model:FindFirstChildOfClass("Humanoid") do model=model:FindFirstAncestorOfClass("Model") end
-                if model then consider(model,Players:GetPlayerFromCharacter(model)~=nil) end
-            end
-            lastNearby=nearby
-            table.sort(targets,function(a,b)
-                if a.distance==b.distance then return a.model:GetFullName()<b.model:GetFullName() end
-                return a.distance<b.distance
-            end)
-            note.Text=string.format("%d Studs / 360° | Ziele: %d | Spieler: %d | NPC: %d",radius,#targets,humans,npcs)
-            return targets[1] and targets[1].root or nil,targets
-        end
-        local function clearDiagnostic()
-            diagnosing=false; diagEpoch=diagEpoch+1
-            disconnect(diagConnections)
-            if diagBtn then diagBtn.Text="DIAGNOSE: AUS" end
-        end
-        local function diagnosticSnapshot()
-            local c=player.Character
-            local root=c and c:FindFirstChild("HumanoidRootPart")
-            local tool=c and c:FindFirstChildOfClass("Tool")
-            watchTool(tool)
-            if root then nearest(c,root) end
-            print("[INXV DIAG] Tool: "..(tool and tool:GetFullName() or "keins").." | firesignal: "..tostring(type(firesignal)=="function"))
-            if tool then print("[INXV DIAG] Enabled: "..tostring(tool.Enabled).." | ManualActivationOnly: "..tostring(tool.ManualActivationOnly)) end
-            for n,entry in ipairs(lastNearby) do
-                if n>15 then break end
-                print(string.format("[INXV NPC] %s | %.1f Studs | %s",entry.kind,entry.distance,entry.name))
-            end
-            local attack=attackButton()
-            print("[INXV DIAG] Angriffstaste: "..(attack and attack:GetFullName() or "keine eindeutige erkannt"))
-        end
-        local function startDiagnostic()
-            if auto.active or auto.pending then setAuto(false) end
-            if rapid.enabled then setRapid(false) end
-            if movementProbe then stopMovementProbe(false) end
-            if followEnabled or followLearning then setFollow(false) end
-            if diagnosing then clearDiagnostic(); status.Text="Diagnose beendet | Log öffnen."; return end
-            learning=false; learnEpoch=learnEpoch+1
-            if touchBtn then touchBtn.Text=touchPoint and not lockControl and "TOUCH: BEREIT" or "TOUCH LERNEN" end
-            if lockBtn then lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN" end
-            setAura(false)
-            diagnosing=true; diagEpoch=diagEpoch+1
-            local token=diagEpoch
-            actualActivations=0; lastToolEvent=-math.huge
-            diagBtn.Text="DIAGNOSE: AN"
-            status.Text="Jetzt normal schlagen (15 Sek.)."
-            count.Text="Diagnose | Tool-Events: 0"
-            cachedButton=nil; nextScan=0
-            diagnosticSnapshot()
-            do
-                local gameGui=pg:FindFirstChild("Game")
-                local touchGui=gameGui and gameGui:FindFirstChild("Touch")
-                local attack=touchGui and touchGui:FindFirstChild("Attack")
-                if attack and attack:IsA("GuiButton") then
-                    for _,eventName in ipairs({"MouseButton1Down","MouseButton1Up","MouseButton1Click","Activated","InputBegan","InputEnded"}) do
-                        bind(attack[eventName],function()
-                            if not diagnosing or token~=diagEpoch then return end
-                            print("[INXV NATIVE ATTACK] "..eventName)
-                        end,diagConnections)
-                    end
-                end
-            end
-            local observedButtons=0
-            for _,obj in ipairs(pg:GetDescendants()) do
-                if obj:IsA("GuiButton") and not obj:IsDescendantOf(gui) and observedButtons<300 then
-                    observedButtons=observedButtons+1
-                    bind(obj.Activated,function()
-                        if not diagnosing or token~=diagEpoch then return end
-                        print("[INXV INPUT] GUI: "..obj:GetFullName())
-                        status.Text="GUI erkannt | "..obj.Name
-                    end,diagConnections)
-                end
-            end
-            bind(UIS.InputBegan,function(input,processed)
-                if not diagnosing or token~=diagEpoch then return end
-                if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then
-                    print("[INXV INPUT] "..tostring(input.UserInputType).." | UI processed: "..tostring(processed))
-                end
-            end,diagConnections)
-            if not minimized then toggleMin() end
-            task.delay(15,function()
-                if not alive or dead or not diagnosing or token~=diagEpoch then return end
-                diagnosticSnapshot()
-                print("[INXV DIAG] Manuelle Tool-Events: "..actualActivations)
-                clearDiagnostic()
-                status.Text="Diagnose fertig | Log öffnen."
-                count.Text="Diagnose | Tool-Events: "..actualActivations
-            end)
-        end
         local function currentView()
             local camera=WS.CurrentCamera
             return camera and camera.ViewportSize or viewport()
-        end
-        local function clearWorldPoint(p)
-            local view=currentView()
-            if p.X<60 or p.Y<75 or p.X>view.X-35 or p.Y>view.Y-35 then return false end
-            if GS.MenuIsOpen or UIS:GetFocusedTextBox() then return false end
-            local ok,console=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
-            if ok and console then return false end
-            local checked,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
-            if not checked then return false end
-            for _,obj in ipairs(objects) do
-                if obj:IsDescendantOf(shell) or obj:IsA("GuiButton") or obj:IsA("TextBox") or obj.Active then return false end
-            end
-            return true
         end
         local function menuClear()
             if GS.MenuIsOpen or UIS:GetFocusedTextBox() then return false end
@@ -2855,306 +2590,6 @@ local upgradeKill={
             end
             return nil
         end
-        local function updateLearnButtons()
-            touchBtn.Text=touchPoint and not lockControl and "TOUCH: BEREIT" or "TOUCH LERNEN"
-            lockBtn.Text=lockControl and "LOCK: BEREIT" or "LOCK LERNEN"
-        end
-        local function learnTouch(mode)
-            if auto.active or auto.pending then setAuto(false) end
-            if rapid.enabled then setRapid(false) end
-            if movementProbe then stopMovementProbe(false) end
-            if followEnabled or followLearning then setFollow(false) end
-            if diagnosing then clearDiagnostic() end
-            if learning then
-                learning=false; learnEpoch=learnEpoch+1
-                updateLearnButtons()
-                status.Text="Touch-Auswahl abgebrochen."
-                return
-            end
-            setAura(false)
-            touchPoint=nil; touchView=nil; lockControl=nil; lockOffset=nil
-            learningMode=mode
-            learning=true; learnEpoch=learnEpoch+1
-            local token=learnEpoch
-            updateLearnButtons()
-            if mode=="lock" then
-                lockBtn.Text="TIPPE ANGRIFF"
-                status.Text="Unten rechts die echte Angriffstaste antippen."
-            else
-                touchBtn.Text="TIPPE JETZT"
-                status.Text="Einmal auf die freie Spielfläche schlagen."
-            end
-            if not minimized then toggleMin() end
-            task.delay(15,function()
-                if alive and not dead and learning and token==learnEpoch then
-                    learning=false
-                    updateLearnButtons()
-                    status.Text="Keine passende Berührung erkannt."
-                end
-            end)
-        end
-        bind(UIS.TouchTapInWorld,function(point,processed)
-            if not alive or dead or not learning or learningMode~="world" or processed or not clearWorldPoint(point) then return end
-            touchPoint=Vector2.new(point.X,point.Y)
-            touchView=currentView()
-            learning=false; learnEpoch=learnEpoch+1
-            updateLearnButtons()
-            status.Text="Touch gespeichert | KillAura einschalten."
-            print(string.format("[INXV TOUCH] Angriffspunkt %.0f, %.0f",point.X,point.Y))
-            if minimized then toggleMin() end
-        end,pageConnections)
-        -- Learn only a real, manually tapped in-game control; never select a shop button automatically.
-        bind(UIS.TouchTap,function(points)
-            if not alive or dead or not learning or learningMode~="lock" or #points~=1 then return end
-            local p=points[1]
-            local obj=lockAt(p)
-            if not obj then return end
-            local pos,size=obj.AbsolutePosition,obj.AbsoluteSize
-            lockControl=obj
-            lockOffset=Vector2.new(math.clamp((p.X-pos.X)/size.X,0.1,0.9),math.clamp((p.Y-pos.Y)/size.Y,0.1,0.9))
-            touchPoint=Vector2.new(p.X,p.Y)
-            touchView=currentView()
-            learning=false; learnEpoch=learnEpoch+1
-            updateLearnButtons()
-            status.Text="Angriffstaste gespeichert | KillAura einschalten."
-            print("[INXV LOCK] Manuell gewählt: "..obj:GetFullName())
-            if minimized then toggleMin() end
-        end,pageConnections)
-        local function repeatTouch(runEpoch)
-            if not touchPoint then return false end
-            if currentView()~=touchView then
-                setAura(false)
-                touchPoint=nil; touchView=nil; lockControl=nil; lockOffset=nil
-                updateLearnButtons()
-                status.Text="Bildschirm geändert | Touch neu lernen."
-                return true
-            end
-            if not minimized then status.Text="Für Touch-Modus Hub minimieren."; return true end
-            local p=touchPoint
-            if lockControl then
-                if not lockAllowed(lockControl) or not lockOffset then
-                    status.Text="Lock pausiert | Angriffstaste nicht sichtbar."; return true
-                end
-                local pos,size=lockControl.AbsolutePosition,lockControl.AbsoluteSize
-                p=pos+Vector2.new(size.X*lockOffset.X,size.Y*lockOffset.Y)
-                if lockAt(p)~=lockControl then status.Text="Lock pausiert | Taste verdeckt."; return true end
-            elseif not clearWorldPoint(p) then status.Text="Touch pausiert | UI am Angriffspunkt."; return true end
-            local ok,err=pcall(function()
-                touchService=touchService or game:GetService("VirtualInputManager")
-                touchService:SendTouchEvent(touchId,Enum.UserInputState.Begin.Value,p.X,p.Y)
-                touchHeld=p
-                task.wait(0.016)
-                releaseTouch()
-            end)
-            releaseTouch()
-            if not alive or dead or epoch~=runEpoch then return true end
-            if not ok then
-                setAura(false)
-                status.Text="Touch nicht verfügbar | Log prüfen."
-                warn("[INXV TOUCH] "..tostring(err))
-            else
-                attackCount=attackCount+1
-                recentAttempts[#recentAttempts+1]=os.clock()
-                status.Text=lockControl and "Lock-Angriff gesendet | Spiel entscheidet Ziel" or "Touch-Angriff gesendet | Treffer unbestätigt"
-                count.Text="Versuche: "..attackCount.." | CPS: "..attemptsPerSecond().." / 20"
-            end
-            return true
-        end
-        auraBtn=ctx.button(panel,"KILLAURA: AUS",12,0,270,46,function()
-            setAura(not enabled)
-            if enabled and touchPoint and not minimized then toggleMin() end
-        end,pageConnections,C.card)
-        touchBtn=ctx.button(panel,"TOUCH LERNEN",12,0,100,44,function() learnTouch("world") end,pageConnections,C.card)
-        touchBtn.TextSize=11
-        lockBtn=ctx.button(panel,"LOCK LERNEN",12,0,100,44,function() learnTouch("lock") end,pageConnections,C.purple,C.bg)
-        lockBtn.TextSize=11
-        diagBtn=ctx.button(panel,"DIAGNOSE: AUS",12,0,130,44,startDiagnostic,pageConnections,C.card)
-        diagBtn.TextSize=12
-        -- Hold-to-repeat on the manually calibrated native attack control.
-        local rapidBtn,rapidModeBtn
-        local function rapidStopInput()
-            rapid.input=nil; rapid.budget=0
-        end
-        setRapid=function(v)
-            if v and (auto.active or auto.pending) then setAuto(false) end
-            rapidStopInput()
-            if v and (not lockControl or not lockAllowed(lockControl) or not lockOffset or not touchPoint or currentView()~=touchView) then
-                -- Prefer the exact native control previously identified in this experience.
-                local gameGui=pg:FindFirstChild("Game")
-                local touchGui=gameGui and gameGui:FindFirstChild("Touch")
-                local attack=touchGui and touchGui:FindFirstChild("Attack")
-                if attack and attack:IsA("GuiButton") and lockAllowed(attack) then
-                    lockControl=attack
-                    lockOffset=Vector2.new(0.5,0.5)
-                    touchPoint=attack.AbsolutePosition+attack.AbsoluteSize*0.5
-                    touchView=currentView()
-                    updateLearnButtons()
-                    print("[INXV RAPID] Angriff erkannt: "..attack:GetFullName())
-                else
-                    rapid.enabled=false
-                    rapidBtn.Text="100 CPS: AUS"
-                    rapidBtn.TextColor3=C.white
-                    status.Text="Zuerst LOCK LERNEN und Angriffstaste antippen."
-                    return
-                end
-            end
-            if v and (learning or diagnosing or movementProbe) then
-                status.Text="Lernen / Diagnose zuerst beenden."; return
-            end
-            if v and (type(firesignal)~="function" or not lockControl:IsA("GuiButton")) then
-                rapid.enabled=false
-                rapidBtn.Text="100 CPS: AUS"
-                rapidBtn.TextColor3=C.white
-                status.Text="Klick-Event nicht verfügbar | GuiButton benötigt"
-                return
-            end
-            if v and enabled then setAura(false) end
-            rapid.enabled=v
-            rapid.total=0; rapid.lastLog=0; table.clear(rapid.stamps)
-            rapidBtn.Text=v and "100 CPS: AN" or "100 CPS: AUS"
-            rapidBtn.TextColor3=v and C.green or C.white
-            status.Text=v and ("Angriff halten | "..rapid.mode.." | 100 CPS Ziel") or "Rapid Fire aus"
-            if v and not minimized then toggleMin() end
-        end
-        rapidBtn=ctx.button(panel,"100 CPS: AUS",12,0,100,44,function() setRapid(not rapid.enabled) end,pageConnections,C.card)
-        rapidBtn.TextSize=11
-        rapidModeBtn=ctx.button(panel,"EVENT: PRESS",12,0,100,24,function()
-            rapidStopInput()
-            rapid.mode=rapid.mode=="Press" and "Click" or (rapid.mode=="Click" and "Activated" or "Press")
-            rapidModeBtn.Text=rapid.mode=="Activated" and "EVENT: ACTIVATE" or ("EVENT: "..string.upper(rapid.mode))
-            status.Text="Angriffs-Event: "..rapid.mode.." | keine Touch-Simulation"
-        end,pageConnections,C.card,C.cyan)
-        rapidModeBtn.TextSize=10
-        bind(UIS.TouchStarted,function(input)
-            if not alive or dead or not rapid.enabled or rapid.dispatch or rapid.input or not minimized then return end
-            if currentView()~=touchView or not lockControl then return end
-            local p=Vector2.new(input.Position.X,input.Position.Y)
-            if lockAt(p)~=lockControl then return end
-            rapid.input=input; rapid.budget=0; rapid.lastLog=os.clock()
-            print("[INXV RAPID] Hold start | "..rapid.mode)
-        end,pageConnections)
-        bind(UIS.TouchEnded,function(input)
-            if rapid.input==input then
-                rapidStopInput()
-                print("[INXV RAPID] Hold stop | Versuche gesamt: "..rapid.total.." | Treffer unbestaetigt")
-            end
-        end,pageConnections)
-        bind(UIS.TouchMoved,function(input)
-            if rapid.input~=input then return end
-            local p=Vector2.new(input.Position.X,input.Position.Y)
-            if lockAt(p)~=lockControl then rapidStopInput() end
-        end,pageConnections)
-        bind(UIS.WindowFocusReleased,function() rapidStopInput() end,pageConnections)
-        bind(game:GetService("RunService").Heartbeat,function(dt)
-            if not alive or dead or not rapid.enabled or not rapid.input or rapid.dispatch then return end
-            if not minimized or currentView()~=touchView or not lockControl or not lockAllowed(lockControl) or not lockOffset then
-                rapidStopInput(); return
-            end
-            if rapid.input.UserInputState==Enum.UserInputState.End or rapid.input.UserInputState==Enum.UserInputState.Cancel then rapidStopInput(); return end
-            local pos,size=lockControl.AbsolutePosition,lockControl.AbsoluteSize
-            local p=pos+Vector2.new(size.X*lockOffset.X,size.Y*lockOffset.Y)
-            if lockAt(p)~=lockControl then rapidStopInput(); return end
-            rapid.budget=math.min(4,rapid.budget+math.min(dt,0.04)*100)
-            local pulses=math.floor(rapid.budget)
-            rapid.budget=rapid.budget-pulses
-            if pulses==0 then return end
-            local now=os.clock()
-            while rapid.stamps[1] and now-rapid.stamps[1]>=1 do table.remove(rapid.stamps,1) end
-            pulses=math.min(pulses,100-#rapid.stamps)
-            rapid.dispatch=true
-            local ok,err=pcall(function()
-                local control=lockControl
-                assert(control:IsA("GuiButton"),"Kein GuiButton")
-                for _=1,pulses do
-                    if not rapid.enabled or not rapid.input or not alive or dead or lockControl~=control then break end
-                    if rapid.mode=="Press" then
-                        -- Dispatch only this selected control; no new touch or remote calls.
-                        firesignal(control.MouseButton1Down,p.X,p.Y)
-                        firesignal(control.MouseButton1Up,p.X,p.Y)
-                    elseif rapid.mode=="Click" then
-                        firesignal(control.MouseButton1Click)
-                    else
-                        firesignal(control.Activated,rapid.input,1)
-                    end
-                    rapid.total=rapid.total+1
-                    rapid.stamps[#rapid.stamps+1]=os.clock()
-                end
-            end)
-            rapid.dispatch=false
-            if not ok then
-                setRapid(false)
-                status.Text="Rapid Fire nicht verfügbar | Log prüfen"
-                warn("[INXV RAPID] "..tostring(err))
-                return
-            end
-            count.Text="Rapid: "..#rapid.stamps.." / 100 CPS | Versuche: "..rapid.total
-            if now-rapid.lastLog>=1 then
-                rapid.lastLog=now
-                print("[INXV RAPID] "..rapid.mode.." | Versuche/s: "..#rapid.stamps.." | Gesamt: "..rapid.total.." | Treffer unbestaetigt")
-            end
-        end,pageConnections)
-        -- Standalone movement toggle; no direct position or attack writes.
-        local followRange=10
-        local behindDistance=3
-        local followOrigin,followView,followRadius=nil,nil,nil
-        local followLearnInput,followLearnStart,followLearnMax=nil,nil,0
-        local followLearnToken=0
-        local moveService,moveHeld,moveLast=nil,false,nil
-        local moveTouchId=987655
-        local progressPos,progressTime=nil,0
-        local function releaseMove()
-            if moveHeld and moveService and moveLast then
-                pcall(function() moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.End.Value,moveLast.X,moveLast.Y) end)
-            end
-            moveHeld=false; moveLast=nil; progressPos=nil; progressTime=0
-        end
-        local lastFollowStatus=nil
-        local lastFollowLog=0
-        local modelCache={}
-        local tpIcon=make("TextButton",safe,{
-            Name="TPLockIcon",AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-14,0.40,0),
-            Size=UDim2.fromOffset(48,48),BackgroundColor3=C.card,BorderSizePixel=0,
-            AutoButtonColor=false,Text="",ZIndex=24
-        })
-        corner(tpIcon,24)
-        local tpStroke=stroke(tpIcon,C.muted,1.5)
-        local targetCircle=make("Frame",tpIcon,{
-            AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.44),
-            Size=UDim2.fromOffset(18,18),BackgroundTransparency=1,ZIndex=25
-        })
-        corner(targetCircle,9)
-        local targetStroke=stroke(targetCircle,C.white,1.8)
-        local targetDot=make("Frame",targetCircle,{
-            AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
-            Size=UDim2.fromOffset(5,5),BackgroundColor3=C.white,BorderSizePixel=0,ZIndex=26
-        })
-        corner(targetDot,3)
-        local tpText=label(tpIcon,"FL",0,30,48,13,9,C.white,Enum.Font.GothamBold)
-        tpText.TextXAlignment=Enum.TextXAlignment.Center; tpText.ZIndex=26
-        local tpHint=make("TextLabel",tpIcon,{
-            AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,1,4),
-            Size=UDim2.fromOffset(148,24),BackgroundColor3=C.bg,BackgroundTransparency=0.18,
-            BorderSizePixel=0,Text="",TextColor3=C.white,TextSize=10,
-            Font=Enum.Font.GothamMedium,Visible=false,ZIndex=24
-        })
-        corner(tpHint,7)
-        local function reportFollow(short,detail)
-            tpHint.Text=short
-            tpHint.Visible=followEnabled or followLearning or short=="Fehler" or short=="Neu lernen"
-            status.Text="Follow Lock | "..detail
-            if lastFollowStatus~=detail and os.clock()-lastFollowLog>=0.5 then
-                lastFollowStatus=detail; lastFollowLog=os.clock()
-                print("[INXV FOLLOW] "..detail)
-            end
-        end
-        local followButton
-        local function paintTP(acquired)
-            if not tpIcon.Parent then return end
-            local tint=(followEnabled or followLearning) and (acquired and C.green or C.cyan) or C.muted
-            tpIcon.BackgroundColor3=(followEnabled or followLearning) and Color3.fromRGB(25,65,57) or C.card
-            tpStroke.Color=tint; targetStroke.Color=tint; targetDot.BackgroundColor3=tint; tpText.TextColor3=tint
-            if followButton then followButton.Text=followLearning and "JOYSTICK LERNEN" or (followEnabled and "FOLLOW: AN" or "FOLLOW: AUS") end
-        end
         local function joystickPoint(p)
             local view=currentView()
             return p.X>=0 and p.X<=view.X*0.44 and p.Y>=view.Y*0.48 and p.Y<=view.Y and menuClear()
@@ -3178,72 +2613,6 @@ local upgradeKill={
             end
             return true
         end
-        setFollow=function(v,reason)
-            if v and auto.active then setAuto(false) end
-            if not v and auto.pending then auto.pending=false; if auto.paint then auto.paint() end end
-            if v and movementProbe then stopMovementProbe(false) end
-            if v and (learning or diagnosing) then status.Text="Diagnose / Lernen zuerst beenden."; return end
-            if v and enabled then setAura(false) end
-            releaseMove()
-            followLearnToken=followLearnToken+1
-            followLearning=false; followLearnInput=nil; followLearnStart=nil; followLearnMax=0
-            followEnabled=false
-            lastFollowStatus=nil; lastFollowLog=-math.huge
-            if v then
-                if not minimized then toggleMin() end
-                if followOrigin and currentView()==followView then
-                    followEnabled=true
-                    paintTP(false)
-                    reportFollow("Suche...","Aktiv | 10 Studs | manuell schlagen")
-                else
-                    followOrigin=nil; followView=nil; followRadius=nil
-                    followLearning=true
-                    paintTP(false)
-                    reportFollow("Joystick ziehen","Linken Joystick einmal normal ziehen und loslassen.")
-                    local token=followLearnToken
-                    task.delay(15,function()
-                        if alive and not dead and followLearning and token==followLearnToken then
-                            setFollow(false,"Joystick nicht erkannt | erneut antippen")
-                        end
-                    end)
-                end
-            else
-                paintTP(false)
-                reportFollow(reason and "Fehler" or "AUS",reason or "Aus")
-            end
-        end
-        bind(UIS.TouchStarted,function(input)
-            if not alive or dead or not followLearning or followLearnInput then return end
-            local p=Vector2.new(input.Position.X,input.Position.Y)
-            if not joystickSafe(p) then return end
-            followLearnInput=input; followLearnStart=p; followLearnMax=0
-        end,pageConnections)
-        bind(UIS.TouchMoved,function(input)
-            if not followLearning or input~=followLearnInput or not followLearnStart then return end
-            local p=Vector2.new(input.Position.X,input.Position.Y)
-            followLearnMax=math.max(followLearnMax,(p-followLearnStart).Magnitude)
-        end,pageConnections)
-        bind(UIS.TouchEnded,function(input)
-            if not followLearning or input~=followLearnInput or not followLearnStart then return end
-            local p=Vector2.new(input.Position.X,input.Position.Y)
-            local distance=math.max(followLearnMax,(p-followLearnStart).Magnitude)
-            local origin=followLearnStart
-            followLearnInput=nil; followLearnStart=nil; followLearnMax=0
-            if distance<15 then return end
-            followOrigin=origin; followView=currentView()
-            followRadius=math.clamp(distance,24,math.min(70,followView.Y*0.18))
-            print(string.format("[INXV FOLLOW] Joystick gelernt | X %.0f Y %.0f | Radius %.0f",origin.X,origin.Y,followRadius))
-            if auto.pending then
-                auto.pending=false
-                setFollow(false)
-                setAuto(true)
-            else
-                setFollow(true)
-            end
-        end,pageConnections)
-        bind(tpIcon.Activated,function() if alive and not dead then setFollow(not (followEnabled or followLearning)) end end,pageConnections)
-        followButton=ctx.button(panel,"FOLLOW: AUS",12,0,100,40,function() setFollow(not (followEnabled or followLearning)) end,pageConnections,C.card)
-        followButton.TextSize=11
         local function rootOf(model)
             if not model or not model:IsA("Model") or not model:IsDescendantOf(WS) then return nil end
             local h=model:FindFirstChildWhichIsA("Humanoid",true)
@@ -3339,90 +2708,6 @@ local upgradeKill={
                 if r then return c,r,h end
             end
         end
-        local function followStep()
-            if not followOrigin or currentView()~=followView then
-                followOrigin=nil; followView=nil; followRadius=nil
-                setFollow(false,"Bildschirm geändert | Joystick neu lernen")
-                return
-            end
-            if not minimized or not menuClear() then
-                releaseMove(); paintTP(false); reportFollow("Pausiert","Menü geöffnet"); return
-            end
-            local c,r,h=resolvePlayer(player)
-            if not c or not r or (h and h.Health<=0) then
-                releaseMove(); paintTP(false); reportFollow("Kein Modell","Warte auf aktives Spielermodell"); return
-            end
-            local closest,closestRoot=nil,nil
-            local best=followRange+0.001
-            for _,p in ipairs(Players:GetPlayers()) do
-                if p~=player then
-                    local m,tr=resolvePlayer(p)
-                    if m and tr and m~=c and not m:FindFirstChildOfClass("ForceField") then
-                        local d=(tr.Position-r.Position).Magnitude
-                        if d<best then best=d; closest=m; closestRoot=tr end
-                    end
-                end
-            end
-            if not closestRoot then
-                releaseMove(); paintTP(false); reportFollow("Suche...","Kein Spieler innerhalb 10 Studs"); return
-            end
-            local look=closestRoot.CFrame.LookVector
-            local flat=Vector3.new(look.X,0,look.Z)
-            if flat.Magnitude<0.001 then releaseMove(); return end
-            local dest=closestRoot.Position-flat.Unit*behindDistance
-            local offset=dest-r.Position
-            local delta=Vector3.new(offset.X,0,offset.Z)
-            if delta.Magnitude<0.8 then
-                releaseMove(); paintTP(true); reportFollow("Hinter Gegner","Zielposition erreicht | manuell schlagen"); return
-            end
-            if math.abs(offset.Y)>4 then
-                releaseMove(); paintTP(false); reportFollow("Höhenunterschied","Ziel nicht auf gleicher Ebene"); return
-            end
-            local ray=RaycastParams.new()
-            ray.FilterType=Enum.RaycastFilterType.Exclude
-            ray.FilterDescendantsInstances={c,closest}
-            ray.RespectCanCollide=true
-            if WS:Raycast(r.Position,delta,ray) then
-                releaseMove(); paintTP(false); reportFollow("Weg blockiert","Kollision auf dem Weg"); return
-            end
-            local camera=WS.CurrentCamera
-            if not camera then releaseMove(); return end
-            local forward=camera.CFrame.LookVector
-            forward=Vector3.new(forward.X,0,forward.Z)
-            if forward.Magnitude<0.01 then releaseMove(); reportFollow("Kamera drehen","Horizontale Richtung fehlt"); return end
-            forward=forward.Unit
-            local right=Vector3.new(-forward.Z,0,forward.X)
-            local direction=delta.Unit
-            local strength=math.clamp(delta.Magnitude/3,0.40,1)
-            local point=followOrigin+Vector2.new(direction:Dot(right),-direction:Dot(forward))*followRadius*strength
-            point=Vector2.new(math.clamp(point.X,1,followView.X*0.44),math.clamp(point.Y,followView.Y*0.48,followView.Y-2))
-            if not joystickSafe(followOrigin) then releaseMove(); reportFollow("Pausiert","Joystick-Bereich verdeckt"); return end
-            local ok,err=pcall(function()
-                moveService=moveService or game:GetService("VirtualInputManager")
-                if not moveHeld then
-                    moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.Begin.Value,followOrigin.X,followOrigin.Y)
-                    moveHeld=true; moveLast=followOrigin
-                    progressPos=r.Position; progressTime=os.clock()
-                end
-                if (point-moveLast).Magnitude>1 then
-                    moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.Change.Value,point.X,point.Y)
-                    moveLast=point
-                end
-            end)
-            if not ok then
-                releaseMove(); setFollow(false,"Joystick-Simulation nicht verfügbar")
-                warn("[INXV FOLLOW] "..tostring(err)); return
-            end
-            if progressPos and (r.Position-progressPos).Magnitude>=0.5 then
-                progressPos=r.Position; progressTime=os.clock()
-            elseif progressPos and os.clock()-progressTime>=1.8 then
-                setFollow(false,"Keine Bewegung durch Joystick | neu lernen")
-                followOrigin=nil; followView=nil; followRadius=nil
-                return
-            end
-            paintTP(true)
-            reportFollow("Folgt Gegner","Normale Laufsteuerung | manuell schlagen")
-        end
         -- Auto Play: bounded native input, adaptive target scoring and observed progress.
         -- No direct remote calls, position writes, cooldown bypass or purchase actions.
         auto.icon=make("TextButton",safe,{
@@ -3450,7 +2735,7 @@ local upgradeKill={
         auto.report=function(short,detail)
             auto.hint.Text=short
             status.Text="Auto Play | "..detail
-            count.Text=string.format("Versuche: %d | HP-Rückgänge: %d",auto.tries,auto.changes)
+            count.Text=string.format("Angriffsversuche: %d | Beobachtete HP-Rückgänge: %d",auto.tries,auto.changes)
             local now=os.clock()
             if auto.lastState~=detail and (not auto.lastLog or now-auto.lastLog>=0.75) then
                 auto.lastState=detail; auto.lastLog=now
@@ -3478,47 +2763,84 @@ local upgradeKill={
             if not attack or not attack:IsA("GuiButton") or not lockAllowed(attack) then return false end
             lockControl=attack
             lockOffset=Vector2.new(0.5,0.5)
-            touchPoint=attack.AbsolutePosition+attack.AbsoluteSize*0.5
             touchView=currentView()
-            updateLearnButtons()
             return true
         end
         setAuto=function(v)
-            local wasPending=auto.pending
             auto.active=false; auto.pending=false
+            auto.calibrationToken=auto.calibrationToken+1
+            followLearnInput=nil; followLearnStart=nil; followLearnMax=0
             auto.stopMotion()
             auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.lastState=nil; auto.lastLog=nil
             auto.chaseSince=nil; auto.bestDistance=nil
-            if wasPending and followLearning then setFollow(false) end
             if not v then
-                auto.paint()
-                status.Text="Auto Play aus"
-                return
+                auto.paint(); status.Text="Auto Play aus"; return
             end
-            if learning or diagnosing or movementProbe then
-                auto.paint(); status.Text="Lernen / Diagnose zuerst beenden."; return
-            end
-            if enabled then setAura(false) end
-            if rapid.enabled then setRapid(false) end
-            if followEnabled or followLearning then setFollow(false) end
             if not auto.control() then
-                auto.paint(); status.Text="Auto Play: zuerst LOCK LERNEN."; return
-            end
-            if not followOrigin or currentView()~=followView then
-                auto.pending=true
-                setFollow(true)
+                auto.pending="attack"
                 auto.paint()
-                auto.hint.Text="Joystick einmal ziehen"
-                return
+                if not minimized then toggleMin() end
+                auto.report("Angriff antippen","Einmal die echte Angriffstaste unten rechts antippen.")
+            elseif not followOrigin or currentView()~=followView then
+                followOrigin=nil; followView=nil; followRadius=nil
+                auto.pending="joystick"
+                auto.paint()
+                if not minimized then toggleMin() end
+                auto.report("Joystick ziehen","Linken Joystick einmal normal ziehen und loslassen.")
+            else
+                auto.active=true
+                auto.tries=0; auto.changes=0; auto.blocked={}
+                auto.nextScan=0; auto.nextAttack=0; auto.attackDelay=0.35
+                auto.retreatUntil=0; auto.lastProgress=os.clock()
+                auto.paint()
+                if not minimized then toggleMin() end
+                auto.report("Suche...","Aktiv | normale Spielsteuerung")
             end
-            auto.active=true
-            auto.tries=0; auto.changes=0; auto.blocked={}
-            auto.nextScan=0; auto.nextAttack=0; auto.attackDelay=0.35
-            auto.retreatUntil=0; auto.lastProgress=os.clock()
-            auto.paint()
-            if not minimized then toggleMin() end
-            auto.report("Suche...","Aktiv | normale Spielsteuerung")
+            if auto.pending then
+                local token=auto.calibrationToken
+                task.delay(20,function()
+                    if alive and not dead and auto.pending and token==auto.calibrationToken then
+                        setAuto(false)
+                        status.Text="Kalibrierung abgelaufen | Auto Play erneut starten."
+                    end
+                end)
+            end
         end
+        bind(UIS.TouchTap,function(points)
+            if not alive or dead or auto.pending~="attack" or #points~=1 or not minimized then return end
+            local p=points[1]
+            local obj=lockAt(p)
+            if not obj or not obj:IsA("GuiButton") then return end
+            local pos,size=obj.AbsolutePosition,obj.AbsoluteSize
+            lockControl=obj
+            lockOffset=Vector2.new(math.clamp((p.X-pos.X)/size.X,0.1,0.9),math.clamp((p.Y-pos.Y)/size.Y,0.1,0.9))
+            touchView=currentView()
+            print("[INXV AUTOPLAY] Angriffstaste gelernt: "..obj:GetFullName())
+            setAuto(true)
+        end,pageConnections)
+        bind(UIS.TouchStarted,function(input)
+            if not alive or dead or auto.pending~="joystick" or followLearnInput or not minimized then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            if not joystickSafe(p) then return end
+            followLearnInput=input; followLearnStart=p; followLearnMax=0
+        end,pageConnections)
+        bind(UIS.TouchMoved,function(input)
+            if auto.pending~="joystick" or input~=followLearnInput or not followLearnStart then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            followLearnMax=math.max(followLearnMax,(p-followLearnStart).Magnitude)
+        end,pageConnections)
+        bind(UIS.TouchEnded,function(input)
+            if auto.pending~="joystick" or input~=followLearnInput or not followLearnStart then return end
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            local distance=math.max(followLearnMax,(p-followLearnStart).Magnitude)
+            local origin=followLearnStart
+            followLearnInput=nil; followLearnStart=nil; followLearnMax=0
+            if distance<15 then return end
+            followOrigin=origin; followView=currentView()
+            followRadius=math.clamp(distance,24,math.max(24,math.min(70,followView.Y*0.18)))
+            print("[INXV AUTOPLAY] Joystick gelernt")
+            setAuto(true)
+        end,pageConnections)
         auto.btn=ctx.button(panel,"AUTO PLAY: AUS",12,0,128,30,function() setAuto(not (auto.active or auto.pending)) end,pageConnections,C.card,C.cyan)
         auto.btn.TextSize=10
         bind(auto.icon.Activated,function() if alive and not dead then setAuto(not (auto.active or auto.pending)) end end,pageConnections)
@@ -3688,247 +3010,27 @@ local upgradeKill={
             auto.report("Angriff "..t.player.Name,hp and "Angriff | HP beobachten" or "Angriff | HP nicht verfügbar")
         end
         auto.paint()
-        -- Read-only movement probe: compare local-player model parts during manual walking.
-        local movementBtn
-        local probeEntries={}
-        local probeStart=0
-        local probeCameraStart=nil
-        local probeCameraTravel=0
-        local probeCameraLast=nil
-        local probeDuration=10
-        local function captureMovementCandidates()
-            local seenParts={}
-            local seenModels={}
-            local function addModel(model)
-                if not model or not model:IsA("Model") or seenModels[model] or not model:IsDescendantOf(WS) then return end
-                seenModels[model]=true
-                if not ownedModel(model,player) then return end
-                local root=rootOf(model)
-                local function addPart(part)
-                    if not part or not part:IsA("BasePart") or seenParts[part] or #probeEntries>=160 then return end
-                    seenParts[part]=true
-                    probeEntries[#probeEntries+1]={part=part,model=model,start=part.Position,last=part.Position,travel=0,net=0}
-                end
-                addPart(root)
-                for _,obj in ipairs(model:GetDescendants()) do
-                    if #probeEntries>=160 then break end
-                    if obj:IsA("BasePart") and not obj:FindFirstAncestorOfClass("Accessory") and not obj:FindFirstAncestorOfClass("Tool") then addPart(obj) end
-                end
-            end
-            addModel(player.Character)
-            for _,obj in ipairs(WS:GetDescendants()) do
-                if #probeEntries>=160 then break end
-                if obj:IsA("Model") and ownedModel(obj,player) then addModel(obj) end
-            end
-            local camera=WS.CurrentCamera
-            local subject=camera and camera.CameraSubject
-            print("[INXV MOVE] Character: "..(player.Character and player.Character:GetFullName() or "nil"))
-            print("[INXV MOVE] CameraSubject: "..(subject and subject:GetFullName() or "nil"))
-            print("[INXV MOVE] Eigene Teile: "..#probeEntries)
-        end
-        stopMovementProbe=function(showResult)
-            movementProbe=false
-            if movementBtn then movementBtn.Text="BEWEGUNG TESTEN" end
-            if not showResult then
-                table.clear(probeEntries)
-                tpHint.Visible=false
-                return
-            end
-            table.sort(probeEntries,function(x,y) return x.net>y.net end)
-            print(string.format("[INXV MOVE] Kamera bewegt: %.1f Studs | geprüfte eigene Teile: %d",probeCameraTravel,#probeEntries))
-            for index,entry in ipairs(probeEntries) do
-                if index>6 then break end
-                local part=entry.part
-                if part.Parent then
-                    print(string.format("[INXV MOVE] %s | netto %.1f | Weg %.1f | Anchored=%s",
-                        part:GetFullName(),entry.net,entry.travel,tostring(part.Anchored)))
-                end
-            end
-            local best=probeEntries[1]
-            local result=best and best.net>=2 and "Modell bewegt" or "Kein bewegtes Modell"
-            tpHint.Text=result.." | Log"
-            tpHint.Visible=true
-            status.Text="Bewegungstest fertig | Log öffnen."
-            count.Text=string.format("Teile: %d | Kamera: %.1f Studs",#probeEntries,probeCameraTravel)
-            table.clear(probeEntries)
-        end
-        local function startMovementProbe()
-            if auto.active or auto.pending then setAuto(false) end
-            if rapid.enabled then setRapid(false) end
-            if movementProbe then stopMovementProbe(true); return end
-            if followEnabled or followLearning then setFollow(false) end
-            if enabled then setAura(false) end
-            if diagnosing then clearDiagnostic() end
-            learning=false; learnEpoch=learnEpoch+1
-            updateLearnButtons()
-            table.clear(probeEntries)
-            captureMovementCandidates()
-            local camera=WS.CurrentCamera
-            probeCameraStart=camera and camera.CFrame.Position
-            probeCameraLast=probeCameraStart
-            probeCameraTravel=0
-            probeStart=os.clock()
-            movementProbe=true
-            movementBtn.Text="TEST STOPPEN"
-            tpHint.Visible=true; tpHint.Text="10 s normal laufen"
-            status.Text="Bewegungstest: normal laufen, nicht zuschlagen."
-            if not minimized then toggleMin() end
-        end
-        local function movementProbeStep()
-            for _,entry in ipairs(probeEntries) do
-                if entry.part.Parent then
-                    local pos=entry.part.Position
-                    entry.travel=entry.travel+(pos-entry.last).Magnitude
-                    entry.net=(pos-entry.start).Magnitude
-                    entry.last=pos
-                end
-            end
-            local camera=WS.CurrentCamera
-            if camera then
-                local pos=camera.CFrame.Position
-                if probeCameraLast then probeCameraTravel=probeCameraTravel+(pos-probeCameraLast).Magnitude end
-                probeCameraLast=pos
-            end
-            local left=probeDuration-(os.clock()-probeStart)
-            if left<=0 then stopMovementProbe(true); return end
-            tpHint.Text=math.ceil(left).." s normal laufen"
-        end
-        movementBtn=ctx.button(panel,"BEWEGUNG TESTEN",12,0,120,40,startMovementProbe,pageConnections,C.card,C.cyan)
-        movementBtn.TextSize=10
-        local externalScripts={
-            {name="yt",url="https://raw.githubusercontent.com/NoLimit030/nolimit/refs/heads/main/nolimitFertig",info="Auto Combat / ESP | als keyless gelistet"},
-            {name="RenrenHub V3",url="https://raw.githubusercontent.com/rendays666/renrenscript/refs/heads/main/renrenhub%20%2B1UPGRADE%20per%20kill.lua",info="Aim Lock / ESP | verschleierter Fremdcode"},
-            {name="Shaman Mobile",url="https://raw.githubusercontent.com/shamancodes/shaman/main/l",info="Mobile Loader | Key-Pflicht und Sicherheit ungeprüft"}
-        }
-        local externalBusy=false
-        local selectedExternal=nil
-        local externalShade=make("Frame",safe,{
-            Name="UpgradeExternalShade",Size=UDim2.fromScale(1,1),
-            BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.36,
-            BorderSizePixel=0,Active=true,Visible=false,ZIndex=30
-        })
-        local externalWindow=make("Frame",externalShade,{
-            Name="ExternalScripts",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
-            Size=UDim2.fromOffset(344,322),BackgroundColor3=C.bg,BorderSizePixel=0,Active=true,ZIndex=31
-        })
-        corner(externalWindow,20); stroke(externalWindow,C.border)
-        local externalScale=make("UIScale",externalWindow,{Scale=1})
-        local extTitle=label(externalWindow,"Keyless Scripts",14,8,265,30,18,C.white,Enum.Font.GothamBold)
-        local extWarning=label(externalWindow,"Fremdcode: Sicherheit und Kompatibilität mit deiner Spielversion nicht bestätigt. Kein automatischer Start.",14,43,316,44,11,C.muted)
-        extWarning.TextWrapped=true
-        local extStatus=label(externalWindow,"Wähle einen Hub aus.",14,230,316,35,11,C.cyan)
-        extStatus.TextWrapped=true
-        local extRows={}
-        local extStart
-        local function setExternalOpen(v)
-            externalShade.Visible=v
-            if v then
-                local view=viewport()
-                externalScale.Scale=math.clamp(math.min(1,(view.X-18)/344,(view.Y-18)/322),0.1,1)
-            end
-        end
-        local function updateExternalSelection()
-            for index,btn in ipairs(extRows) do
-                local selected=selectedExternal==index
-                btn.Text=(selected and "✓  " or "")..externalScripts[index].name
-                btn.TextColor3=selected and C.cyan or C.white
-            end
-            extStart.Text=externalBusy and "Wird geladen ..." or "Fremdcode ausdrücklich starten"
-            extStatus.Text=selectedExternal and externalScripts[selectedExternal].info or "Wähle einen Hub aus."
-        end
-        local extClose=ctx.button(externalWindow,"×",288,8,42,38,function()
-            if not externalBusy then setExternalOpen(false) end
-        end,pageConnections,C.card,C.red)
-        extClose.TextSize=20
-        for index,entry in ipairs(externalScripts) do
-            local selectedIndex=index
-            extRows[index]=ctx.button(externalWindow,entry.name,14,92+(index-1)*46,316,40,function()
-                if externalBusy then return end
-                selectedExternal=selectedIndex
-                updateExternalSelection()
-            end,pageConnections,C.card)
-        end
-        extStart=ctx.button(externalWindow,"Fremdcode ausdrücklich starten",14,272,316,40,function()
-            if externalBusy or not selectedExternal or not alive or dead then return end
-            local entry=externalScripts[selectedExternal]
-            if auto.active or auto.pending then setAuto(false) end
-            if rapid.enabled then setRapid(false) end
-            if movementProbe then stopMovementProbe(false) end
-            externalBusy=true
-            updateExternalSelection()
-            if followEnabled or followLearning then setFollow(false) end
-            if enabled then setAura(false) end
-            if diagnosing then clearDiagnostic() end
-            learning=false; learnEpoch=learnEpoch+1
-            updateLearnButtons()
-            task.spawn(function()
-                local ok,fn=pcall(function()
-                    local source=game:HttpGet(entry.url,true)
-                    assert(type(source)=="string" and #source>0,"Leere Antwort")
-                    local loaded,err=loadstring(source)
-                    assert(loaded,err)
-                    return loaded
-                end)
-                if not alive or dead then return end
-                externalBusy=false
-                if not ok then
-                    updateExternalSelection()
-                    extStatus.Text="Laden fehlgeschlagen | Log prüfen"
-                    warn("[Inxv] External "..entry.name..": "..tostring(fn))
-                    return
-                end
-                setExternalOpen(false)
-                if not minimized then toggleMin() end
-                print("[Inxv] User launched unverified external script: "..entry.name)
-                local ran,err=pcall(fn)
-                if not ran then warn("[Inxv] External "..entry.name..": "..tostring(err)) end
-            end)
-        end,pageConnections,C.purple,C.bg)
-        extStart.TextSize=12
-        for _,o in ipairs(externalWindow:GetDescendants()) do
-            if o:IsA("GuiObject") then o.ZIndex=32 end
-        end
-        local scriptsBtn=ctx.button(panel,"Keyless Scripts",12,0,130,44,function()
-            if externalBusy then return end
-            selectedExternal=nil
-            updateExternalSelection()
-            setExternalOpen(true)
-        end,pageConnections,C.card,C.cyan)
-        local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
-        paintTP(false)
+        local reset=ctx.button(panel,"Steuerung neu lernen",12,0,130,38,function()
+            setAuto(false)
+            lockControl=nil; lockOffset=nil; touchView=nil
+            followOrigin=nil; followView=nil; followRadius=nil
+            status.Text="Kalibrierung zurückgesetzt | Auto Play starten."
+        end,pageConnections,C.card)
+        reset.TextSize=11
+        local back=ctx.button(panel,"Bibliothek",12,0,130,38,renderHub,pageConnections,C.card)
+        back.TextSize=12
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
-            rect(heading,12,4,w-148,24)
-            rect(rapidModeBtn,w-132,4,120,24)
-            rect(note,12,30,w-156,36)
-            rect(auto.btn,w-140,31,128,30)
-            if wide then
-                local slot=(w-64)/6
-                rect(auraBtn,12,70,slot,44)
-                rect(lockBtn,20+slot,70,slot,44)
-                rect(touchBtn,28+2*slot,70,slot,44)
-                rect(diagBtn,36+3*slot,70,slot,44)
-                rect(followButton,44+4*slot,70,slot,44)
-                rect(rapidBtn,52+5*slot,70,slot,44)
-                rect(status,12,117,w-24,30)
-                rect(count,12,148,w-24,20)
-            else
-                local half=(w-32)/2
-                rect(auraBtn,12,70,half,44)
-                rect(lockBtn,20+half,70,half,44)
-                rect(touchBtn,12,122,half,44)
-                rect(diagBtn,20+half,122,half,44)
-                rect(followButton,12,174,half,44)
-                rect(rapidBtn,20+half,174,half,44)
-                rect(status,12,224,w-24,30)
-                rect(count,12,258,w-24,20)
-            end
-            auraBtn.TextSize=11; diagBtn.TextSize=10
-            local third=(w-40)/3
-            rect(movementBtn,12,h-46,third,40)
-            rect(scriptsBtn,20+third,h-46,third,40)
-            rect(back,28+2*third,h-46,third,40)
-            scriptsBtn.TextSize=11; back.TextSize=11
+            rect(heading,12,4,w-24,28)
+            rect(note,12,34,w-24,wide and 30 or 54)
+            local y=wide and 70 or 102
+            rect(auto.btn,12,y,w-24,48)
+            rect(status,12,y+54,w-24,36)
+            rect(count,12,y+91,w-24,26)
+            local half=(w-32)/2
+            rect(reset,12,h-43,half,37)
+            rect(back,20+half,h-43,half,37)
+            auto.btn.TextSize=14
         end
         fit()
         local worker=task.spawn(function()
@@ -3936,127 +3038,20 @@ local upgradeKill={
                 local started=os.clock()
                 if auto.active then
                     local ok,err=pcall(auto.step)
-                    if not ok then
+                    if not ok and alive and not dead then
                         setAuto(false)
                         status.Text="Auto Play Fehler | Log prüfen"
                         warn("[INXV AUTOPLAY] "..tostring(err))
                     end
-                elseif movementProbe then
-                    local ok,err=pcall(movementProbeStep)
-                    if not ok then
-                        stopMovementProbe(false)
-                        warn("[INXV MOVE] "..tostring(err))
-                        status.Text="Bewegungstest Fehler | Log prüfen"
-                    end
-                elseif followEnabled then
-                    local ok,err=pcall(followStep)
-                    if not ok then
-                        setFollow(false,"TP Lock Fehler | Log prüfen")
-                        warn("[Inxv TP Lock] "..tostring(err))
-                    end
-                elseif diagnosing then
-                    local c=player.Character
-                    local root=c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
-                    watchTool(c and c:FindFirstChildOfClass("Tool"))
-                    if root and root:IsA("BasePart") then pcall(nearest,c,root) end
-                    count.Text="Diagnose | Tool-Events: "..actualActivations
-                elseif enabled then
-                    local runEpoch=epoch
-                    local ok,err=pcall(function()
-                        local c=player.Character
-                        local h=c and c:FindFirstChildOfClass("Humanoid")
-                        local r=c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
-                        local tool=c and c:FindFirstChildOfClass("Tool")
-                        watchTool(tool)
-                        local target=nil
-                        -- Native lock chooses its own target. Do not rotate the character in lock mode.
-                        if lockControl then
-                            note.Text="Spielinterner Gegner-Lock | 20 CPS Ziel"
-                            if enabled and alive and not dead and runEpoch==epoch then repeatTouch(runEpoch) end
-                            return
-                        end
-                        -- Scanning is optional: custom character rigs must not block normal input.
-                        if c and r and r:IsA("BasePart") and (not h or h.Health>0) then
-                            if c~=scanCharacter or r~=scanRoot or os.clock()>=nextTargetScan then
-                                scanCharacter=c; scanRoot=r
-                                nextTargetScan=os.clock()+scanInterval
-                                local scanOK,_,found=pcall(nearest,c,r)
-                                targetList=scanOK and found or {}
-                                if not scanOK then note.Text="Gegnerscan nicht verfügbar | Angriff unabhängig." end
-                            end
-                            -- Round-robin across all visible hostile targets, not only the nearest.
-                            for _=1,#targetList do
-                                targetCursor=targetCursor%#targetList+1
-                                local entry=targetList[targetCursor]
-                                local targetHumanoid=entry.model:FindFirstChildOfClass("Humanoid")
-                                if entry.root.Parent and entry.model.Parent and targetHumanoid and targetHumanoid.Health>0
-                                    and not entry.model:FindFirstChildOfClass("ForceField")
-                                    and (entry.root.Position-r.Position).Magnitude<=radius then
-                                    target=entry.root
-                                    break
-                                end
-                            end
-                            if target and h and not h.SeatPart and r.Name=="HumanoidRootPart" then
-                                pcall(function()
-                                    local point=Vector3.new(target.Position.X,r.Position.Y,target.Position.Z)
-                                    if (point-r.Position).Magnitude>0.1 then r.CFrame=CFrame.lookAt(r.Position,point) end
-                                end)
-                            end
-                        else
-                            targetList={}; scanCharacter=nil; scanRoot=nil
-                            note.Text="Kein Standard-Charakter | Dauerschlag ohne Zielsteuerung."
-                        end
-                        if not enabled or not alive or dead or runEpoch~=epoch then return end
-                        if repeatTouch(runEpoch) then return end
-                        local attack=attackButton()
-                        if attack and type(firesignal)=="function" then
-                            -- Only the normal, uniquely identified visible attack control.
-                            firesignal(attack.Activated)
-                            attackCount=attackCount+1
-                            status.Text="Dauerschlag | Angriffstaste"
-                        elseif tool and c and tool.Parent==c and (not h or h.Health>0) then
-                            if not tool.Enabled then status.Text="Waffe im Cooldown ..."; return end
-                            heldTool=tool
-                            tool:Activate()
-                            attackCount=attackCount+1
-                            task.wait(0.20)
-                            releaseTool()
-                            if not enabled or runEpoch~=epoch or not alive or dead then return end
-                            status.Text=target and "Gegner in Reichweite | Tool-Angriff" or "Dauerschlag | Tool-Angriff"
-                        else
-                            status.Text=attack and "Angriffstaste erkannt | Executor unterstützt kein firesignal" or "Kein Tool / keine eindeutige Angriffstaste erkannt"
-                        end
-                        count.Text="Versuche: "..attackCount.." | Tool-Events: "..actualActivations
-                    end)
-                    if not ok then
-                        if alive and not dead then
-                            setAura(false)
-                            status.Text="Aura-Fehler | Log prüfen"
-                            warn("[Inxv] Upgrade per Kill: "..tostring(err))
-                        end
-                    end
                 end
-                -- Limit to approximately 20 attack requests per second, including touch hold time.
-                local remaining=interval-(os.clock()-started)
-                task.wait((enabled or auto.active) and math.max(0.001,remaining) or (diagnosing and 0.20 or 0.10))
+                task.wait(auto.active and math.max(0.001,0.05-(os.clock()-started)) or 0.1)
             end
         end)
         return function()
-            alive=false; enabled=false; epoch=epoch+1
-            auto.active=false; auto.pending=false; auto.stopMotion()
+            alive=false; auto.active=false; auto.pending=false
+            auto.calibrationToken=auto.calibrationToken+1
+            auto.stopMotion()
             if auto.icon.Parent then auto.icon:Destroy() end
-            rapid.enabled=false; rapidStopInput()
-            followEnabled=false; followLearning=false; followLearnToken=followLearnToken+1
-            releaseMove()
-            movementProbe=false
-            table.clear(probeEntries)
-            if tpIcon.Parent then tpIcon:Destroy() end
-            if externalShade.Parent then externalShade:Destroy() end
-            learning=false; learnEpoch=learnEpoch+1
-            clearDiagnostic()
-            releaseTool()
-            releaseTouch()
-            if observedConnection then observedConnection:Disconnect(); observedConnection=nil end
             pcall(task.cancel,worker)
         end
     end
@@ -4599,13 +3594,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 0 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 1 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 0 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 1 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
