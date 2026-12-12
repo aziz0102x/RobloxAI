@@ -3451,8 +3451,9 @@ local upgradeKill={
             auto.hint.Text=short
             status.Text="Auto Play | "..detail
             count.Text=string.format("Versuche: %d | HP-Rückgänge: %d",auto.tries,auto.changes)
-            if auto.lastState~=detail then
-                auto.lastState=detail
+            local now=os.clock()
+            if auto.lastState~=detail and (not auto.lastLog or now-auto.lastLog>=0.75) then
+                auto.lastState=detail; auto.lastLog=now
                 print("[INXV AUTOPLAY] "..detail)
             end
         end
@@ -3486,7 +3487,8 @@ local upgradeKill={
             local wasPending=auto.pending
             auto.active=false; auto.pending=false
             auto.stopMotion()
-            auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.lastState=nil
+            auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.lastState=nil; auto.lastLog=nil
+            auto.chaseSince=nil; auto.bestDistance=nil
             if wasPending and followLearning then setFollow(false) end
             if not v then
                 auto.paint()
@@ -3553,6 +3555,7 @@ local upgradeKill={
         auto.skip=function(reason)
             if auto.target then auto.blocked[auto.target.player]=os.clock()+5 end
             auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0
+            auto.chaseSince=nil; auto.bestDistance=nil
             auto.stopMotion()
             auto.report("Zielwechsel",reason)
         end
@@ -3607,7 +3610,10 @@ local upgradeKill={
         auto.step=function()
             local now=os.clock()
             if auto.attackPoint and now>=auto.releaseAt then auto.releaseAttack() end
-            if not minimized or not menuClear() then auto.stopMotion(); auto.engaged=nil; auto.report("Pause","Menü geöffnet"); return end
+            if not minimized or not menuClear() then
+                auto.stopMotion(); auto.engaged=nil; auto.chaseSince=nil; auto.bestDistance=nil
+                auto.report("Pause","Menü geöffnet"); return
+            end
             if not followOrigin or currentView()~=followView then setAuto(false); status.Text="Auto Play: Joystick neu lernen."; return end
             if not auto.control() then auto.stopMotion(); auto.engaged=nil; auto.report("Pause","Angriffstaste nicht sichtbar"); return end
             local c,r,h=resolvePlayer(player)
@@ -3617,13 +3623,14 @@ local upgradeKill={
             end
             if auto.char~=c then auto.char=c; auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0 end
             local t=auto.target
-            if now>=auto.nextScan or not t or not t.root.Parent then
+            if now>=auto.nextScan or (t and not t.root.Parent) then
                 auto.nextScan=now+0.20
                 local picked=auto.pick(c,r)
                 if not t or not picked or picked.player~=t.player or picked.model~=t.model then
                     auto.releaseAttack()
                     auto.hp=picked and picked.h and picked.h.Health or nil
                     auto.engaged=nil; auto.attackDelay=0.35
+                    auto.chaseSince=nil; auto.bestDistance=nil
                     auto.lastProgress=now
                 end
                 auto.target=picked; t=picked
@@ -3654,10 +3661,16 @@ local upgradeKill={
             local lineClear=not WS:Raycast(r.Position,offset,ray)
             if d>auto.reach or math.abs(offset.Y)>3 or not lineClear then
                 auto.releaseAttack(); auto.engaged=nil
-                if not auto.walk(c,r,t.model,offset) then auto.skip("Weg blockiert / kein Lauf-Fortschritt"); return end
+                if not auto.bestDistance or d<auto.bestDistance-0.8 then
+                    auto.bestDistance=d; auto.chaseSince=now
+                end
+                if flat.Magnitude<0.7 or (auto.chaseSince and now-auto.chaseSince>5) or not auto.walk(c,r,t.model,offset) then
+                    auto.skip("Weg blockiert / kein Lauf-Fortschritt"); return
+                end
                 auto.report("Verfolgt "..t.player.Name,string.format("Verfolgen | %.1f Studs",d)); return
             end
             releaseMove(); auto.walkSince=nil; auto.walkPos=nil
+            auto.chaseSince=nil; auto.bestDistance=nil
             if not auto.engaged then auto.engaged=now; auto.lastProgress=now; auto.nextAttack=now end
             if hp and now-auto.lastProgress>3 then auto.skip("Keine beobachtete HP-Änderung"); return end
             if not hp and now-auto.engaged>5 then auto.skip("Keine HP-Daten | nächstes Ziel"); return end
