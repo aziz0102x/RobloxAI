@@ -1,4 +1,4 @@
--- Inxv Hub v9.0 Beta | Mobile-first module launcher
+-- Inxv Hub v9.1 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2523,8 +2523,14 @@ local upgradeKill={
         local observedTool=nil
         local observedConnection=nil
         local actualActivations=0
+        local diagnosing=false
+        local diagEpoch=0
+        local diagConnections={}
+        local diagBtn
+        local lastNearby={}
+        local lastToolEvent=-math.huge
         local heading=label(panel,"INXV / KILLAURA",12,8,270,24,14,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Dauerschlag / Tool + normale Angriffstaste. Kamera bleibt unverändert.",12,42,270,45,13,C.white)
+        local note=label(panel,"Gegner: warte auf Scan | Dauerschlag unabhängig vom Ziel.",12,42,270,45,13,C.white)
         note.TextWrapped=true
         local status=label(panel,"KillAura aus",12,0,270,35,12,C.muted)
         status.TextWrapped=true
@@ -2536,6 +2542,7 @@ local upgradeKill={
             if tool then pcall(function() tool:Deactivate() end) end
         end
         local function setAura(v)
+            if v and diagnosing then status.Text="Diagnose erst beenden."; return end
             enabled=v
             epoch=epoch+1
             releaseTool()
@@ -2553,15 +2560,19 @@ local upgradeKill={
             observedTool=tool
             if tool then
                 observedConnection=tool.Activated:Connect(function()
-                    if enabled and alive then actualActivations=actualActivations+1 end
+                    if not alive then return end
+                    if enabled or diagnosing then
+                        actualActivations=actualActivations+1; lastToolEvent=os.clock()
+                    end
+                    if diagnosing then print("[INXV ATTACK] Tool.Activated | "..tool:GetFullName()) end
                 end)
             end
         end
         local function norm(value)
             return string.lower(tostring(value or "")):gsub("[%s_%-%p]","")
         end
-        local attackNames={attack=true,attackbutton=true,attackbtn=true,hit=true,hitbutton=true,swing=true,swingbutton=true,
-            slash=true,slashbutton=true,punch=true,punchbutton=true,angriff=true,angreifen=true,schlagen=true}
+        local attackNames={attack=true,attackbutton=true,attackbtn=true,hit=true,hitbutton=true,hitbtn=true,swing=true,swingbutton=true,
+            slash=true,slashbutton=true,punch=true,punchbutton=true,m1=true,m1button=true,primaryattack=true,meleeattack=true,angriff=true,angreifen=true,schlagen=true}
         local function visibleAttack(button)
             if not button or not button.Parent or not button:IsA("GuiButton") or button:IsDescendantOf(gui) then return false end
             local item=button
@@ -2601,37 +2612,130 @@ local upgradeKill={
             cachedButton=found
             return found
         end
+        local enemyNames={enemies=true,enemy=true,npcs=true,bots=true,monsters=true,mobs=true,zombies=true,opponents=true,combatants=true}
+        local function enemyNPC(model)
+            if Players:GetPlayerFromCharacter(model) then return false end
+            if model:GetAttribute("Hostile")==true or model:GetAttribute("IsEnemy")==true then return true end
+            local item=model
+            while item and item~=WS do
+                local n=norm(item.Name)
+                if enemyNames[n] or n:match("^enemy%d*$") or n:match("^bot%d*$") or n:match("^zombie%d*$") then return true end
+                item=item.Parent
+            end
+            return false
+        end
         local function nearest(c,r)
-            local target,dist=nil,radius
+            local target,dist=nil,radius+0.001
             local params=RaycastParams.new()
             params.FilterType=Enum.RaycastFilterType.Exclude
             params.FilterDescendantsInstances={c}
-            local function consider(model)
-                if not model or model==c or model:FindFirstChildOfClass("ForceField") then return end
+            local overlap=OverlapParams.new()
+            overlap.FilterType=Enum.RaycastFilterType.Exclude
+            overlap.FilterDescendantsInstances={c}
+            local seen={}
+            local humans,npcs,unknown=0,0,0
+            local nearby={}
+            local function consider(model,isPlayer)
+                if not model or model==c or seen[model] then return end
+                seen[model]=true
                 local h=model:FindFirstChildOfClass("Humanoid")
-                local root=model:FindFirstChild("HumanoidRootPart")
+                local root=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
                 if not h or h.Health<=0 or not root or not root:IsA("BasePart") then return end
                 local offset=root.Position-r.Position
                 local d=offset.Magnitude
-                if d>=dist or d<0.05 then return end
+                if d>radius or d<0.05 then return end
+                local hostile=isPlayer or enemyNPC(model)
+                if isPlayer then humans=humans+1 elseif hostile then npcs=npcs+1 else unknown=unknown+1 end
+                nearby[#nearby+1]={name=model:GetFullName(),distance=d,kind=isPlayer and "Spieler" or (hostile and "NPC" or "unbekannt")}
+                if not hostile or d>=dist or model:FindFirstChildOfClass("ForceField") then return end
                 local hit=WS:Raycast(r.Position,offset,params)
                 if hit and not hit.Instance:IsDescendantOf(model) then return end
                 target=root; dist=d
             end
             for _,p in ipairs(Players:GetPlayers()) do
-                if p~=player then consider(p.Character) end
+                if p~=player then consider(p.Character,true) end
             end
+            for _,part in ipairs(WS:GetPartBoundsInRadius(r.Position,radius,overlap)) do
+                local model=part:FindFirstAncestorOfClass("Model")
+                while model and not model:FindFirstChildOfClass("Humanoid") do model=model:FindFirstAncestorOfClass("Model") end
+                if model then consider(model,Players:GetPlayerFromCharacter(model)~=nil) end
+            end
+            lastNearby=nearby
+            note.Text=string.format("10 Studs | Spieler: %d | NPC: %d | Unbekannt: %d",humans,npcs,unknown)
             return target
+        end
+        local function clearDiagnostic()
+            diagnosing=false; diagEpoch=diagEpoch+1
+            disconnect(diagConnections)
+            if diagBtn then diagBtn.Text="DIAGNOSE: AUS" end
+        end
+        local function diagnosticSnapshot()
+            local c=player.Character
+            local root=c and c:FindFirstChild("HumanoidRootPart")
+            local tool=c and c:FindFirstChildOfClass("Tool")
+            watchTool(tool)
+            if root then nearest(c,root) end
+            print("[INXV DIAG] Tool: "..(tool and tool:GetFullName() or "keins").." | firesignal: "..tostring(type(firesignal)=="function"))
+            if tool then print("[INXV DIAG] Enabled: "..tostring(tool.Enabled).." | ManualActivationOnly: "..tostring(tool.ManualActivationOnly)) end
+            for n,entry in ipairs(lastNearby) do
+                if n>15 then break end
+                print(string.format("[INXV NPC] %s | %.1f Studs | %s",entry.kind,entry.distance,entry.name))
+            end
+            local attack=attackButton()
+            print("[INXV DIAG] Angriffstaste: "..(attack and attack:GetFullName() or "keine eindeutige erkannt"))
+        end
+        local function startDiagnostic()
+            if diagnosing then clearDiagnostic(); status.Text="Diagnose beendet | Log öffnen."; return end
+            setAura(false)
+            diagnosing=true; diagEpoch=diagEpoch+1
+            local token=diagEpoch
+            actualActivations=0; lastToolEvent=-math.huge
+            diagBtn.Text="DIAGNOSE: AN"
+            status.Text="Jetzt normal schlagen (15 Sek.)."
+            count.Text="Diagnose | Tool-Events: 0"
+            cachedButton=nil; nextScan=0
+            diagnosticSnapshot()
+            local observedButtons=0
+            for _,obj in ipairs(pg:GetDescendants()) do
+                if obj:IsA("GuiButton") and not obj:IsDescendantOf(gui) and observedButtons<300 then
+                    observedButtons=observedButtons+1
+                    bind(obj.Activated,function()
+                        if not diagnosing or token~=diagEpoch then return end
+                        print("[INXV INPUT] GUI: "..obj:GetFullName())
+                        status.Text="GUI erkannt | "..obj.Name
+                    end,diagConnections)
+                end
+            end
+            bind(UIS.InputBegan,function(input,processed)
+                if not diagnosing or token~=diagEpoch then return end
+                if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then
+                    print("[INXV INPUT] "..tostring(input.UserInputType).." | UI processed: "..tostring(processed))
+                end
+            end,diagConnections)
+            if not minimized then toggleMin() end
+            task.delay(15,function()
+                if not alive or dead or not diagnosing or token~=diagEpoch then return end
+                diagnosticSnapshot()
+                print("[INXV DIAG] Manuelle Tool-Events: "..actualActivations)
+                clearDiagnostic()
+                status.Text="Diagnose fertig | Log öffnen."
+                count.Text="Diagnose | Tool-Events: "..actualActivations
+            end)
         end
         auraBtn=ctx.button(panel,"KILLAURA: AUS",12,0,270,46,function()
             setAura(not enabled)
         end,pageConnections,C.card)
+        diagBtn=ctx.button(panel,"DIAGNOSE: AUS",12,0,130,44,startDiagnostic,pageConnections,C.card)
+        diagBtn.TextSize=12
         local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-24,24)
             rect(note,12,30,w-24,36)
-            rect(auraBtn,12,70,w-24,44)
+            local half=(w-32)/2
+            rect(auraBtn,12,70,half,44)
+            rect(diagBtn,20+half,70,half,44)
+            auraBtn.TextSize=12
             rect(status,12,117,w-24,30)
             rect(count,12,148,w-24,20)
             rect(back,12,h-46,w-24,40)
@@ -2639,7 +2743,13 @@ local upgradeKill={
         fit()
         local worker=task.spawn(function()
             while alive and not dead do
-                if enabled then
+                if diagnosing then
+                    local c=player.Character
+                    local root=c and c:FindFirstChild("HumanoidRootPart")
+                    watchTool(c and c:FindFirstChildOfClass("Tool"))
+                    if root then pcall(nearest,c,root) end
+                    count.Text="Diagnose | Tool-Events: "..actualActivations
+                elseif enabled then
                     local runEpoch=epoch
                     local ok,err=pcall(function()
                         local c=player.Character
@@ -2665,7 +2775,7 @@ local upgradeKill={
                             heldTool=tool
                             tool:Activate()
                             attackCount=attackCount+1
-                            task.wait(0.12)
+                            task.wait(0.20)
                             releaseTool()
                             if not enabled or runEpoch~=epoch or not alive or dead then return end
                             status.Text=target and "Gegner in Reichweite | Tool-Angriff" or "Dauerschlag | Tool-Angriff"
@@ -2687,6 +2797,7 @@ local upgradeKill={
         end)
         return function()
             alive=false; enabled=false; epoch=epoch+1
+            clearDiagnostic()
             releaseTool()
             if observedConnection then observedConnection:Disconnect(); observedConnection=nil end
             pcall(task.cancel,worker)
@@ -3231,13 +3342,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 0 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 1 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 0 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 1 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
