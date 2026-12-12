@@ -1,4 +1,4 @@
--- Inxv Hub v8.9 Beta | Mobile-first module launcher
+-- Inxv Hub v9.0 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 8 . 9 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2514,21 +2514,92 @@ local upgradeKill={
         local alive=true
         local enabled=false
         local radius=10
-        local interval=0.25
+        local interval=0.28
         local attackCount=0
+        local heldTool=nil
+        local epoch=0
+        local cachedButton=nil
+        local nextScan=0
+        local observedTool=nil
+        local observedConnection=nil
+        local actualActivations=0
         local heading=label(panel,"INXV / KILLAURA",12,8,270,24,14,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Dauerschlag mit ausgerüsteter Waffe. Kamera bleibt unverändert.",12,42,270,45,13,C.white)
+        local note=label(panel,"Dauerschlag / Tool + normale Angriffstaste. Kamera bleibt unverändert.",12,42,270,45,13,C.white)
         note.TextWrapped=true
         local status=label(panel,"KillAura aus",12,0,270,35,12,C.muted)
         status.TextWrapped=true
-        local count=label(panel,"Aktivierungen: 0",12,0,270,22,11,C.muted)
+        local count=label(panel,"Versuche: 0 | Tool-Events: 0",12,0,270,22,11,C.muted)
         local auraBtn
+        local function releaseTool()
+            local tool=heldTool
+            heldTool=nil
+            if tool then pcall(function() tool:Deactivate() end) end
+        end
         local function setAura(v)
             enabled=v
-            if v then attackCount=0; count.Text="Aktivierungen: 0" end
+            epoch=epoch+1
+            releaseTool()
+            if v then
+                attackCount=0; actualActivations=0; cachedButton=nil; nextScan=0
+                count.Text="Versuche: 0 | Tool-Events: 0"
+            end
             auraBtn.Text=v and "KILLAURA: AN" or "KILLAURA: AUS"
             auraBtn.TextColor3=v and C.green or C.white
             status.Text=v and "Warte auf ausgerüstete Waffe ..." or "KillAura aus"
+        end
+        local function watchTool(tool)
+            if observedTool==tool then return end
+            if observedConnection then observedConnection:Disconnect(); observedConnection=nil end
+            observedTool=tool
+            if tool then
+                observedConnection=tool.Activated:Connect(function()
+                    if enabled and alive then actualActivations=actualActivations+1 end
+                end)
+            end
+        end
+        local function norm(value)
+            return string.lower(tostring(value or "")):gsub("[%s_%-%p]","")
+        end
+        local attackNames={attack=true,attackbutton=true,attackbtn=true,hit=true,hitbutton=true,swing=true,swingbutton=true,
+            slash=true,slashbutton=true,punch=true,punchbutton=true,angriff=true,angreifen=true,schlagen=true}
+        local function visibleAttack(button)
+            if not button or not button.Parent or not button:IsA("GuiButton") or button:IsDescendantOf(gui) then return false end
+            local item=button
+            while item and item~=pg do
+                local n=norm(item.Name)
+                if n:find("autoattack",1,true) or n:find("shop",1,true) or n:find("purchase",1,true) or n:find("gamepass",1,true) or n:find("robux",1,true) or n:find("premium",1,true) or n:find("buy",1,true) then return false end
+                if item:IsA("GuiObject") then
+                    if not item.Visible then return false end
+                    if item:IsA("TextButton") or item:IsA("TextLabel") then
+                        local t=norm(item.Text)
+                        if t:find("autoattack",1,true) or t:find("robux",1,true) or t:find("buy",1,true) or t:find("kaufen",1,true) then return false end
+                    end
+                elseif item:IsA("ScreenGui") and not item.Enabled then return false end
+                item=item.Parent
+            end
+            if item~=pg or not button.Active or button.AbsoluteSize.X<1 or button.AbsoluteSize.Y<1 then return false end
+            for _,child in ipairs(button:GetDescendants()) do
+                if child:IsA("TextLabel") or child:IsA("TextButton") then
+                    local t=norm(child.Text)
+                    if t:find("autoattack",1,true) or t:find("robux",1,true) or t:find("buy",1,true) or t:find("kaufen",1,true) then return false end
+                end
+            end
+            return attackNames[norm(button.Name)]==true or (button:IsA("TextButton") and attackNames[norm(button.Text)]==true)
+        end
+        local function attackButton()
+            if visibleAttack(cachedButton) then return cachedButton end
+            cachedButton=nil
+            if os.clock()<nextScan then return nil end
+            nextScan=os.clock()+1
+            local found=nil
+            for _,obj in ipairs(pg:GetDescendants()) do
+                if obj:IsA("GuiButton") and visibleAttack(obj) then
+                    if found then return nil end
+                    found=obj
+                end
+            end
+            cachedButton=found
+            return found
         end
         local function nearest(c,r)
             local target,dist=nil,radius
@@ -2569,37 +2640,55 @@ local upgradeKill={
         local worker=task.spawn(function()
             while alive and not dead do
                 if enabled then
+                    local runEpoch=epoch
                     local ok,err=pcall(function()
                         local c=player.Character
                         local h=c and c:FindFirstChildOfClass("Humanoid")
                         local r=c and c:FindFirstChild("HumanoidRootPart")
                         if not h or h.Health<=0 or not r then status.Text="Warte auf Charakter ..."; return end
                         local tool=c:FindFirstChildOfClass("Tool")
-                        if not tool then status.Text="Waffe ausrüsten | kein Tool erkannt"; return end
+                        watchTool(tool)
                         local target=nearest(c,r)
                         if target and not h.SeatPart then
                             local point=Vector3.new(target.Position.X,r.Position.Y,target.Position.Z)
                             if (point-r.Position).Magnitude>0.1 then r.CFrame=CFrame.lookAt(r.Position,point) end
                         end
-                        if enabled and alive and not dead and tool.Parent==c and tool.Enabled then
-                            tool:Activate()
-                            tool:Deactivate()
+                        if not enabled or not alive or dead or runEpoch~=epoch then return end
+                        local attack=attackButton()
+                        if attack and type(firesignal)=="function" then
+                            -- Only the normal, uniquely identified visible attack control.
+                            firesignal(attack.Activated)
                             attackCount=attackCount+1
-                            count.Text="Aktivierungen: "..attackCount
+                            status.Text="Dauerschlag | Angriffstaste"
+                        elseif tool and tool.Parent==c then
+                            if not tool.Enabled then status.Text="Waffe im Cooldown ..."; return end
+                            heldTool=tool
+                            tool:Activate()
+                            attackCount=attackCount+1
+                            task.wait(0.12)
+                            releaseTool()
+                            if not enabled or runEpoch~=epoch or not alive or dead then return end
+                            status.Text=target and "Gegner in Reichweite | Tool-Angriff" or "Dauerschlag | Tool-Angriff"
+                        else
+                            status.Text=attack and "Angriffstaste erkannt | Executor unterstützt kein firesignal" or "Kein Tool / keine eindeutige Angriffstaste erkannt"
                         end
-                        status.Text=target and "Gegner in Reichweite | Angriff angefordert" or "Dauerschlag | kein Spieler in Reichweite"
+                        count.Text="Versuche: "..attackCount.." | Tool-Events: "..actualActivations
                     end)
                     if not ok then
-                        setAura(false)
-                        status.Text="Aura-Fehler | Log prüfen"
-                        warn("[Inxv] Upgrade per Kill: "..tostring(err))
+                        if alive and not dead then
+                            setAura(false)
+                            status.Text="Aura-Fehler | Log prüfen"
+                            warn("[Inxv] Upgrade per Kill: "..tostring(err))
+                        end
                     end
                 end
                 task.wait(interval)
             end
         end)
         return function()
-            alive=false; enabled=false
+            alive=false; enabled=false; epoch=epoch+1
+            releaseTool()
+            if observedConnection then observedConnection:Disconnect(); observedConnection=nil end
             pcall(task.cancel,worker)
         end
     end
@@ -3142,13 +3231,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 9 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 0 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 8 . 9 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 0 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
