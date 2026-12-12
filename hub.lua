@@ -1,4 +1,4 @@
--- Inxv Hub v9.3 Beta | Mobile-first module launcher
+-- Inxv Hub v9.4 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2513,8 +2513,20 @@ local upgradeKill={
         local panel=section(ctx.body)
         local alive=true
         local enabled=false
-        local radius=10
-        local interval=0.28
+        local radius=20
+        local interval=1/20
+        local scanInterval=0.20
+        local nextTargetScan=0
+        local targetList={}
+        local targetCursor=0
+        local scanCharacter=nil
+        local scanRoot=nil
+        local recentAttempts={}
+        local function attemptsPerSecond()
+            local now=os.clock()
+            while recentAttempts[1] and now-recentAttempts[1]>=1 do table.remove(recentAttempts,1) end
+            return #recentAttempts
+        end
         local attackCount=0
         local heldTool=nil
         local epoch=0
@@ -2560,6 +2572,8 @@ local upgradeKill={
             releaseTouch()
             if v then
                 attackCount=0; actualActivations=0; cachedButton=nil; nextScan=0
+                table.clear(recentAttempts)
+                targetList={}; targetCursor=0; nextTargetScan=0; scanCharacter=nil; scanRoot=nil
                 count.Text="Versuche: 0 | Tool-Events: 0"
             end
             auraBtn.Text=v and "KILLAURA: AN" or "KILLAURA: AUS"
@@ -2637,7 +2651,7 @@ local upgradeKill={
             return false
         end
         local function nearest(c,r)
-            local target,dist=nil,radius+0.001
+            local targets={}
             local params=RaycastParams.new()
             params.FilterType=Enum.RaycastFilterType.Exclude
             params.FilterDescendantsInstances={c}
@@ -2659,10 +2673,10 @@ local upgradeKill={
                 local hostile=isPlayer or enemyNPC(model)
                 if isPlayer then humans=humans+1 elseif hostile then npcs=npcs+1 else unknown=unknown+1 end
                 nearby[#nearby+1]={name=model:GetFullName(),distance=d,kind=isPlayer and "Spieler" or (hostile and "NPC" or "unbekannt")}
-                if not hostile or d>=dist or model:FindFirstChildOfClass("ForceField") then return end
+                if not hostile or model:FindFirstChildOfClass("ForceField") then return end
                 local hit=WS:Raycast(r.Position,offset,params)
                 if hit and not hit.Instance:IsDescendantOf(model) then return end
-                target=root; dist=d
+                targets[#targets+1]={root=root,model=model,distance=d}
             end
             for _,p in ipairs(Players:GetPlayers()) do
                 if p~=player then consider(p.Character,true) end
@@ -2673,8 +2687,12 @@ local upgradeKill={
                 if model then consider(model,Players:GetPlayerFromCharacter(model)~=nil) end
             end
             lastNearby=nearby
-            note.Text=string.format("10 Studs | Spieler: %d | NPC: %d | Unbekannt: %d",humans,npcs,unknown)
-            return target
+            table.sort(targets,function(a,b)
+                if a.distance==b.distance then return a.model:GetFullName()<b.model:GetFullName() end
+                return a.distance<b.distance
+            end)
+            note.Text=string.format("%d Studs / 360° | Ziele: %d | Spieler: %d | NPC: %d",radius,#targets,humans,npcs)
+            return targets[1] and targets[1].root or nil,targets
         end
         local function clearDiagnostic()
             diagnosing=false; diagEpoch=diagEpoch+1
@@ -2802,7 +2820,7 @@ local upgradeKill={
                 touchService=touchService or game:GetService("VirtualInputManager")
                 touchService:SendTouchEvent(touchId,Enum.UserInputState.Begin.Value,p.X,p.Y)
                 touchHeld=p
-                task.wait(0.06)
+                task.wait(0.016)
                 releaseTouch()
             end)
             releaseTouch()
@@ -2813,8 +2831,9 @@ local upgradeKill={
                 warn("[INXV TOUCH] "..tostring(err))
             else
                 attackCount=attackCount+1
+                recentAttempts[#recentAttempts+1]=os.clock()
                 status.Text="Touch-Angriff gesendet | Treffer unbestätigt"
-                count.Text="Versuche: "..attackCount.." | Tool-Events: "..actualActivations
+                count.Text="Versuche: "..attackCount.." | CPS: "..attemptsPerSecond().." / 20"
             end
             return true
         end
@@ -2843,6 +2862,7 @@ local upgradeKill={
         fit()
         local worker=task.spawn(function()
             while alive and not dead do
+                local started=os.clock()
                 if diagnosing then
                     local c=player.Character
                     local root=c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
@@ -2860,8 +2880,25 @@ local upgradeKill={
                         local target=nil
                         -- Scanning is optional: custom character rigs must not block normal input.
                         if c and r and r:IsA("BasePart") and (not h or h.Health>0) then
-                            local scanOK,found=pcall(nearest,c,r)
-                            if scanOK then target=found else note.Text="Gegnerscan nicht verfügbar | Angriff unabhängig." end
+                            if c~=scanCharacter or r~=scanRoot or os.clock()>=nextTargetScan then
+                                scanCharacter=c; scanRoot=r
+                                nextTargetScan=os.clock()+scanInterval
+                                local scanOK,_,found=pcall(nearest,c,r)
+                                targetList=scanOK and found or {}
+                                if not scanOK then note.Text="Gegnerscan nicht verfügbar | Angriff unabhängig." end
+                            end
+                            -- Round-robin across all visible hostile targets, not only the nearest.
+                            for _=1,#targetList do
+                                targetCursor=targetCursor%#targetList+1
+                                local entry=targetList[targetCursor]
+                                local targetHumanoid=entry.model:FindFirstChildOfClass("Humanoid")
+                                if entry.root.Parent and entry.model.Parent and targetHumanoid and targetHumanoid.Health>0
+                                    and not entry.model:FindFirstChildOfClass("ForceField")
+                                    and (entry.root.Position-r.Position).Magnitude<=radius then
+                                    target=entry.root
+                                    break
+                                end
+                            end
                             if target and h and not h.SeatPart and r.Name=="HumanoidRootPart" then
                                 pcall(function()
                                     local point=Vector3.new(target.Position.X,r.Position.Y,target.Position.Z)
@@ -2869,7 +2906,8 @@ local upgradeKill={
                                 end)
                             end
                         else
-                            note.Text="Kein Standard-Charakter | Angriff unabhängig."
+                            targetList={}; scanCharacter=nil; scanRoot=nil
+                            note.Text="Kein Standard-Charakter | Dauerschlag ohne Zielsteuerung."
                         end
                         if not enabled or not alive or dead or runEpoch~=epoch then return end
                         if repeatTouch(runEpoch) then return end
@@ -2901,7 +2939,9 @@ local upgradeKill={
                         end
                     end
                 end
-                task.wait(interval)
+                -- Limit to approximately 20 attack requests per second, including touch hold time.
+                local remaining=interval-(os.clock()-started)
+                task.wait(enabled and math.max(0.001,remaining) or (diagnosing and 0.20 or 0.10))
             end
         end)
         return function()
@@ -3453,13 +3493,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 3 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 4 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 3 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 4 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
