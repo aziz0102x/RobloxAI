@@ -1,4 +1,4 @@
--- Inxv Hub v12.3 Beta | Mobile-first module launcher
+-- Inxv Hub v12.4 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 2 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 2 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2409,7 +2409,7 @@ local desert={
 }
 table.insert(modules,desert)
 local criminal={
-    id="criminal-simulator",title="Criminal Simulator",description="NoFall / Inf Jump / ESP",icon="C",
+    id="criminal-simulator",title="Criminal Simulator",description="Fallbremse / Inf Jump / ESP",icon="C",
     places={[83048653078891]=true},universe=10769851460,
     build=function(ctx)
         local panel=section(ctx.body)
@@ -2705,7 +2705,54 @@ local criminal={
                 if not keep[o] then v.highlight:Destroy(); v.billboard:Destroy(); marks[o]=nil end
             end
         end
-        local names={fall="NO FALL",jump="INF JUMP",npc="NPC ESP",loot="LOOT ESP"}
+        local fallSample=nil
+        local fallResult=nil
+        local function finishFall(reason)
+            local f=fallSample
+            fallSample=nil
+            if not f then return end
+            local elapsed=(f.landed or os.clock())-f.started
+            local drop=math.max(0,f.peakY-f.lowY)
+            if drop<2 or elapsed<0.15 then return end
+            local loss=math.max(0,f.health-f.minHealth)
+            fallResult=string.format("Fall %.1f Studs | HP-Verlust %.1f",drop,loss)
+            print(string.format("[INXV FALL] %s | Fallhoehe %.1f | Dauer %.2fs | max. Abwaertstempo %.1f | letztes Lufttempo %.1f | HP-Verlust %.1f | HP-Verlust in Luft %.1f",
+                reason,drop,elapsed,f.maxDown,f.lastAirDown,loss,f.airLoss))
+            if loss>0 then
+                warn("[INXV FALL] Fallbremse aktiv, HP-Verlust beobachtet. Schadensursache serverseitig nicht verifizierbar.")
+            end
+        end
+        local function observeFall(now,h,root)
+            if fallSample and (fallSample.h~=h or not root) then
+                finishFall("Charakterwechsel / Ende")
+            end
+            if not h or not root then return end
+            local v=root.AssemblyLinearVelocity
+            local state=h:GetState()
+            local air=h.FloorMaterial==Enum.Material.Air and
+                (state==Enum.HumanoidStateType.Freefall or state==Enum.HumanoidStateType.FallingDown or state==Enum.HumanoidStateType.Jumping)
+            if air then
+                if fallSample and fallSample.landed then finishFall("Erneut in Luft") end
+                if not fallSample then
+                    fallSample={h=h,started=now,peakY=root.Position.Y,lowY=root.Position.Y,health=h.Health,
+                        minHealth=h.Health,maxDown=0,lastAirDown=0,airLoss=0}
+                end
+                local f=fallSample
+                f.peakY=math.max(f.peakY,root.Position.Y)
+                f.lowY=math.min(f.lowY,root.Position.Y)
+                f.minHealth=math.min(f.minHealth,h.Health)
+                f.airLoss=math.max(f.airLoss,f.health-h.Health)
+                f.maxDown=math.max(f.maxDown,-v.Y)
+                f.lastAirDown=math.max(0,-v.Y)
+            elseif fallSample then
+                local f=fallSample
+                f.landed=f.landed or now
+                f.lowY=math.min(f.lowY,root.Position.Y)
+                f.minHealth=math.min(f.minHealth,h.Health)
+                if now-f.landed>=1.5 then finishFall("Landung") end
+            end
+        end
+        local names={fall="FALLBREMSE",jump="INF JUMP",npc="NPC ESP",loot="LOOT ESP"}
         local function paintFeature(k)
             local btn=controls[k]
             btn.Text=names[k]..": "..(flags[k] and "AN" or "AUS")
@@ -2713,6 +2760,7 @@ local criminal={
         end
         local function setFeature(k)
             flags[k]=not flags[k]
+            if k=="fall" then fallSample=nil; fallResult=nil end
             if k=="jump" then clearHeld(); nextJump=0 end
             if k=="npc" or k=="loot" then
                 if flags[k] then seed() else clearMarks(k); espCount[k]=0 end
@@ -2730,10 +2778,15 @@ local criminal={
         bind(RS.Heartbeat,function()
             if not alive or dead then return end
             jumpPad.Visible=flags.jump and minimized
-            if not canControl() then clearHeld(); return end
+            if not canControl() then clearHeld(); fallSample=nil; return end
             if flags.jump and next(held) then doJump() end
             if flags.fall then
                 local ch,h,root=character()
+                if not root and fallSample then
+                    if fallSample.h.Parent then fallSample.minHealth=math.min(fallSample.minHealth,fallSample.h.Health) end
+                    finishFall("Charakter nicht steuerbar")
+                end
+                observeFall(os.clock(),h,root)
                 if root then
                     local state=h:GetState()
                     if state==Enum.HumanoidStateType.Freefall or state==Enum.HumanoidStateType.FallingDown then
@@ -2764,7 +2817,10 @@ local criminal={
         paint()
         local worker=task.spawn(function()
             while alive and not dead do
-                if active then refresh() else overlay.Visible=false; status.Text="NoFall / Jump: lokale Physik | ESP: 350 Studs" end
+                if active then refresh() else
+                    overlay.Visible=false
+                    status.Text=flags.fall and (fallResult or "Fallbremse aktiv | Kein bestätigter Schadensschutz") or "Jump: lokale Physik | ESP: 350 Studs"
+                end
                 if flags.npc or flags.loot then
                     local now=os.clock()
                     if now>=nextEsp then
@@ -2784,6 +2840,7 @@ local criminal={
         return function()
             alive=false; active=false; table.clear(visible)
             for k in pairs(flags) do flags[k]=false end
+            fallSample=nil
             clearHeld(); clearMarks(); table.clear(candidates)
             pcall(task.cancel,worker)
             if espFolder.Parent then espFolder:Destroy() end
@@ -4089,13 +4146,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 3 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 4 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 3 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 4 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
