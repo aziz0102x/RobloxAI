@@ -1,4 +1,4 @@
--- Inxv Hub v10.5 Beta | Mobile-first module launcher
+-- Inxv Hub v10.6 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 0 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 0 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2548,7 +2548,7 @@ local upgradeKill={
         local lastToolEvent=-math.huge
         local touchPoint,touchView,touchHeld,touchService=nil,nil,nil,nil
         local touchBtn,lockBtn
-        local rapid={enabled=false,input=nil,dispatch=false,budget=0,stamps={},total=0,mode="Click"}
+        local rapid={enabled=false,input=nil,dispatch=false,budget=0,stamps={},total=0,mode="Press",lastLog=0}
         local setRapid
         local lockControl=nil
         local lockOffset=nil
@@ -2744,6 +2744,19 @@ local upgradeKill={
             count.Text="Diagnose | Tool-Events: 0"
             cachedButton=nil; nextScan=0
             diagnosticSnapshot()
+            do
+                local gameGui=pg:FindFirstChild("Game")
+                local touchGui=gameGui and gameGui:FindFirstChild("Touch")
+                local attack=touchGui and touchGui:FindFirstChild("Attack")
+                if attack and attack:IsA("GuiButton") then
+                    for _,eventName in ipairs({"MouseButton1Down","MouseButton1Up","MouseButton1Click","Activated","InputBegan","InputEnded"}) do
+                        bind(attack[eventName],function()
+                            if not diagnosing or token~=diagEpoch then return end
+                            print("[INXV NATIVE ATTACK] "..eventName)
+                        end,diagConnections)
+                    end
+                end
+            end
             local observedButtons=0
             for _,obj in ipairs(pg:GetDescendants()) do
                 if obj:IsA("GuiButton") and not obj:IsDescendantOf(gui) and observedButtons<300 then
@@ -2959,11 +2972,25 @@ local upgradeKill={
         end
         setRapid=function(v)
             rapidStopInput()
-            if v and (not lockControl or not lockOffset or not touchPoint or currentView()~=touchView) then
-                rapid.enabled=false
-                rapidBtn.Text="100 CPS: AUS"
-                status.Text="Zuerst LOCK LERNEN und Angriffstaste antippen."
-                return
+            if v and (not lockControl or not lockAllowed(lockControl) or not lockOffset or not touchPoint or currentView()~=touchView) then
+                -- Prefer the exact native control previously identified in this experience.
+                local gameGui=pg:FindFirstChild("Game")
+                local touchGui=gameGui and gameGui:FindFirstChild("Touch")
+                local attack=touchGui and touchGui:FindFirstChild("Attack")
+                if attack and attack:IsA("GuiButton") and lockAllowed(attack) then
+                    lockControl=attack
+                    lockOffset=Vector2.new(0.5,0.5)
+                    touchPoint=attack.AbsolutePosition+attack.AbsoluteSize*0.5
+                    touchView=currentView()
+                    updateLearnButtons()
+                    print("[INXV RAPID] Angriff erkannt: "..attack:GetFullName())
+                else
+                    rapid.enabled=false
+                    rapidBtn.Text="100 CPS: AUS"
+                    rapidBtn.TextColor3=C.white
+                    status.Text="Zuerst LOCK LERNEN und Angriffstaste antippen."
+                    return
+                end
             end
             if v and (learning or diagnosing or movementProbe) then
                 status.Text="Lernen / Diagnose zuerst beenden."; return
@@ -2977,7 +3004,7 @@ local upgradeKill={
             end
             if v and enabled then setAura(false) end
             rapid.enabled=v
-            rapid.total=0; table.clear(rapid.stamps)
+            rapid.total=0; rapid.lastLog=0; table.clear(rapid.stamps)
             rapidBtn.Text=v and "100 CPS: AN" or "100 CPS: AUS"
             rapidBtn.TextColor3=v and C.green or C.white
             status.Text=v and ("Angriff halten | "..rapid.mode.." | 100 CPS Ziel") or "Rapid Fire aus"
@@ -2985,10 +3012,10 @@ local upgradeKill={
         end
         rapidBtn=ctx.button(panel,"100 CPS: AUS",12,0,100,44,function() setRapid(not rapid.enabled) end,pageConnections,C.card)
         rapidBtn.TextSize=11
-        rapidModeBtn=ctx.button(panel,"EVENT: CLICK",12,0,100,24,function()
+        rapidModeBtn=ctx.button(panel,"EVENT: PRESS",12,0,100,24,function()
             rapidStopInput()
-            rapid.mode=rapid.mode=="Click" and "Activated" or "Click"
-            rapidModeBtn.Text=rapid.mode=="Click" and "EVENT: CLICK" or "EVENT: ACTIVATE"
+            rapid.mode=rapid.mode=="Press" and "Click" or (rapid.mode=="Click" and "Activated" or "Press")
+            rapidModeBtn.Text=rapid.mode=="Activated" and "EVENT: ACTIVATE" or ("EVENT: "..string.upper(rapid.mode))
             status.Text="Angriffs-Event: "..rapid.mode.." | keine Touch-Simulation"
         end,pageConnections,C.card,C.cyan)
         rapidModeBtn.TextSize=10
@@ -2997,10 +3024,14 @@ local upgradeKill={
             if currentView()~=touchView or not lockControl then return end
             local p=Vector2.new(input.Position.X,input.Position.Y)
             if lockAt(p)~=lockControl then return end
-            rapid.input=input; rapid.budget=0
+            rapid.input=input; rapid.budget=0; rapid.lastLog=os.clock()
+            print("[INXV RAPID] Hold start | "..rapid.mode)
         end,pageConnections)
         bind(UIS.TouchEnded,function(input)
-            if rapid.input==input then rapidStopInput() end
+            if rapid.input==input then
+                rapidStopInput()
+                print("[INXV RAPID] Hold stop | Versuche gesamt: "..rapid.total.." | Treffer unbestaetigt")
+            end
         end,pageConnections)
         bind(UIS.TouchMoved,function(input)
             if rapid.input~=input then return end
@@ -3030,7 +3061,11 @@ local upgradeKill={
                 assert(control:IsA("GuiButton"),"Kein GuiButton")
                 for _=1,pulses do
                     if not rapid.enabled or not rapid.input or not alive or dead or lockControl~=control then break end
-                    if rapid.mode=="Click" then
+                    if rapid.mode=="Press" then
+                        -- Dispatch only this selected control; no new touch or remote calls.
+                        firesignal(control.MouseButton1Down,p.X,p.Y)
+                        firesignal(control.MouseButton1Up,p.X,p.Y)
+                    elseif rapid.mode=="Click" then
                         firesignal(control.MouseButton1Click)
                     else
                         firesignal(control.Activated,rapid.input,1)
@@ -3046,7 +3081,11 @@ local upgradeKill={
                 warn("[INXV RAPID] "..tostring(err))
                 return
             end
-            count.Text="Rapid: "..#rapid.stamps.." / 100 CPS | Events: "..rapid.total
+            count.Text="Rapid: "..#rapid.stamps.." / 100 CPS | Versuche: "..rapid.total
+            if now-rapid.lastLog>=1 then
+                rapid.lastLog=now
+                print("[INXV RAPID] "..rapid.mode.." | Versuche/s: "..#rapid.stamps.." | Gesamt: "..rapid.total.." | Treffer unbestaetigt")
+            end
         end,pageConnections)
         -- Standalone movement toggle; no direct position or attack writes.
         local followRange=10
@@ -4269,13 +4308,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 5 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 6 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 5 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 6 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
