@@ -1,4 +1,4 @@
--- Inxv Hub v10.4 Beta | Mobile-first module launcher
+-- Inxv Hub v10.5 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 0 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 0 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2548,7 +2548,7 @@ local upgradeKill={
         local lastToolEvent=-math.huge
         local touchPoint,touchView,touchHeld,touchService=nil,nil,nil,nil
         local touchBtn,lockBtn
-        local rapid={enabled=false,input=nil,dispatch=false,budget=0,stamps={},total=0,id=987656}
+        local rapid={enabled=false,input=nil,dispatch=false,budget=0,stamps={},total=0,mode="Click"}
         local setRapid
         local lockControl=nil
         local lockOffset=nil
@@ -2953,7 +2953,7 @@ local upgradeKill={
         diagBtn=ctx.button(panel,"DIAGNOSE: AUS",12,0,130,44,startDiagnostic,pageConnections,C.card)
         diagBtn.TextSize=12
         -- Hold-to-repeat on the manually calibrated native attack control.
-        local rapidBtn
+        local rapidBtn,rapidModeBtn
         local function rapidStopInput()
             rapid.input=nil; rapid.budget=0
         end
@@ -2968,16 +2968,30 @@ local upgradeKill={
             if v and (learning or diagnosing or movementProbe) then
                 status.Text="Lernen / Diagnose zuerst beenden."; return
             end
+            if v and (type(firesignal)~="function" or not lockControl:IsA("GuiButton")) then
+                rapid.enabled=false
+                rapidBtn.Text="100 CPS: AUS"
+                rapidBtn.TextColor3=C.white
+                status.Text="Klick-Event nicht verfügbar | GuiButton benötigt"
+                return
+            end
             if v and enabled then setAura(false) end
             rapid.enabled=v
             rapid.total=0; table.clear(rapid.stamps)
             rapidBtn.Text=v and "100 CPS: AN" or "100 CPS: AUS"
             rapidBtn.TextColor3=v and C.green or C.white
-            status.Text=v and "Angriffstaste gedrückt halten | 100 CPS Ziel" or "Rapid Fire aus"
+            status.Text=v and ("Angriff halten | "..rapid.mode.." | 100 CPS Ziel") or "Rapid Fire aus"
             if v and not minimized then toggleMin() end
         end
         rapidBtn=ctx.button(panel,"100 CPS: AUS",12,0,100,44,function() setRapid(not rapid.enabled) end,pageConnections,C.card)
         rapidBtn.TextSize=11
+        rapidModeBtn=ctx.button(panel,"EVENT: CLICK",12,0,100,24,function()
+            rapidStopInput()
+            rapid.mode=rapid.mode=="Click" and "Activated" or "Click"
+            rapidModeBtn.Text=rapid.mode=="Click" and "EVENT: CLICK" or "EVENT: ACTIVATE"
+            status.Text="Angriffs-Event: "..rapid.mode.." | keine Touch-Simulation"
+        end,pageConnections,C.card,C.cyan)
+        rapidModeBtn.TextSize=10
         bind(UIS.TouchStarted,function(input)
             if not alive or dead or not rapid.enabled or rapid.dispatch or rapid.input or not minimized then return end
             if currentView()~=touchView or not lockControl then return end
@@ -2995,7 +3009,7 @@ local upgradeKill={
         end,pageConnections)
         bind(UIS.WindowFocusReleased,function() rapidStopInput() end,pageConnections)
         bind(game:GetService("RunService").Heartbeat,function(dt)
-            if not alive or dead or not rapid.enabled or not rapid.input then return end
+            if not alive or dead or not rapid.enabled or not rapid.input or rapid.dispatch then return end
             if not minimized or currentView()~=touchView or not lockControl or not lockAllowed(lockControl) or not lockOffset then
                 rapidStopInput(); return
             end
@@ -3012,24 +3026,27 @@ local upgradeKill={
             pulses=math.min(pulses,100-#rapid.stamps)
             rapid.dispatch=true
             local ok,err=pcall(function()
-                touchService=touchService or game:GetService("VirtualInputManager")
+                local control=lockControl
+                assert(control:IsA("GuiButton"),"Kein GuiButton")
                 for _=1,pulses do
-                    if not rapid.enabled or not rapid.input or not alive or dead then break end
-                    touchService:SendTouchEvent(rapid.id,Enum.UserInputState.Begin.Value,p.X,p.Y)
-                    touchService:SendTouchEvent(rapid.id,Enum.UserInputState.End.Value,p.X,p.Y)
+                    if not rapid.enabled or not rapid.input or not alive or dead or lockControl~=control then break end
+                    if rapid.mode=="Click" then
+                        firesignal(control.MouseButton1Click)
+                    else
+                        firesignal(control.Activated,rapid.input,1)
+                    end
                     rapid.total=rapid.total+1
                     rapid.stamps[#rapid.stamps+1]=os.clock()
                 end
             end)
             rapid.dispatch=false
             if not ok then
-                if touchService then pcall(function() touchService:SendTouchEvent(rapid.id,Enum.UserInputState.End.Value,p.X,p.Y) end) end
                 setRapid(false)
                 status.Text="Rapid Fire nicht verfügbar | Log prüfen"
                 warn("[INXV RAPID] "..tostring(err))
                 return
             end
-            count.Text="Rapid: "..#rapid.stamps.." / 100 CPS | Eingaben: "..rapid.total
+            count.Text="Rapid: "..#rapid.stamps.." / 100 CPS | Events: "..rapid.total
         end,pageConnections)
         -- Standalone movement toggle; no direct position or attack writes.
         local followRange=10
@@ -3561,7 +3578,8 @@ local upgradeKill={
         paintTP(false)
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
-            rect(heading,12,4,w-24,24)
+            rect(heading,12,4,w-148,24)
+            rect(rapidModeBtn,w-132,4,120,24)
             rect(note,12,30,w-24,36)
             if wide then
                 local slot=(w-64)/6
@@ -4251,13 +4269,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 4 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 5 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 4 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 5 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
