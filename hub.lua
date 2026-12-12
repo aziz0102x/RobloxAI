@@ -1,4 +1,4 @@
--- Inxv Hub v12.0 Beta | Mobile-first module launcher
+-- Inxv Hub v12.1 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 2 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 2 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2409,7 +2409,7 @@ local desert={
 }
 table.insert(modules,desert)
 local criminal={
-    id="criminal-simulator",title="Criminal Simulator",description="Xain01 / NexWorks",icon="C",
+    id="criminal-simulator",title="Criminal Simulator",description="6 externe Hubs",icon="C",
     places={[83048653078891]=true},universe=10769851460,
     build=function(ctx)
         local body=ctx.body
@@ -2418,14 +2418,19 @@ local criminal={
         local selected=nil
         local entries={
             {name="Xain01 Hub",key="Laut Anbieter kostenlos / Keyless",hint="FlyJump / FreeCam / ESP",url=function() return "https://xain01.gg/main.lua" end},
-            {name="NexWorks",key="Key-Status unklar | Verschleiert",hint="Auto Loot / Auto Sell / Loot-Filter",url=function() return "https://raw.githubusercontent.com/WoiiKau/V1-keyless/refs/heads/main/CriminalSimulators" end}
+            {name="NexWorks",key="Key-Status unklar | Verschleiert",hint="Auto Loot / Auto Sell / Loot-Filter",url=function() return "https://raw.githubusercontent.com/WoiiKau/V1-keyless/refs/heads/main/CriminalSimulators" end},
+            {name="Snowy Hub",key="Discord-Key | Mobile laut Anbieter",hint="Auto Loot / Auto Sell / God Mode",url=function() return "https://flowauth.net/v1/ui/a87f00d9adf63658655fcd02ab86a4ef.lua" end},
+            {name="Paragon Hub",key="Discord-Key | Mobile laut Anbieter",hint="Auto Loot / Safes / Upgrades",url=function() return "https://paragondev.net/loader" end},
+            {name="Quant Hub",key="Key | Universal-Loader",hint="Auto Farm / Auto Heist / Auto Sell",url=function() return "https://quanthub-licenses.quanthub-dev.workers.dev/loader.lua" end},
+            {name="Sk8rne Hub",key="Keyless laut Anbieter | Loader fehlt",hint="Auto Farm / Auto Collect / Stamina",source="https://robloxscripts.com/script/sk8rne-hub"}
         }
         local panel=section(body)
         local heading=label(panel,"EXTERNE SCRIPTS",12,4,270,24,13,C.purple,Enum.Font.GothamBold)
-        local warning=label(panel,"Ungeprüfte Fremdscripts. Delta / LABS nicht getestet. Keine Käufe.",12,27,270,32,11,C.muted)
+        local warning=label(panel,"Fremdcode ungeprüft | Delta / LABS nicht getestet | Keine automatischen Starts.",12,27,270,32,11,C.muted)
         warning.TextWrapped=true
         local status=label(panel,"Wähle einen Hub aus.",12,0,270,28,11,C.cyan)
         status.TextWrapped=true
+        local library=make("ScrollingFrame",panel,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=C.muted,CanvasSize=UDim2.fromOffset(0,0),ScrollingDirection=Enum.ScrollingDirection.Y,ClipsDescendants=true})
         local cards={}
         local start
         local function refresh()
@@ -2433,12 +2438,13 @@ local criminal={
                 q.pick.Text=selected==i and "✓ Gewählt" or "Auswählen"
                 q.pick.TextColor3=selected==i and C.cyan or C.white
             end
-            start.Text=busy and "Wird geladen ..." or "Ausgewählten Hub starten"
-            status.Text=selected and ("Gewählt: "..entries[selected].name.." | Start bestätigen") or "Wähle einen Hub aus."
+            local entry=selected and entries[selected]
+            start.Text=busy and "Wird geladen ..." or (entry and not entry.url and "Quellenlink kopieren" or "Ausgewählten Hub starten")
+            status.Text=entry and (entry.name..(entry.url and " | Fremdcode: Start bestätigen" or " | Nur Quellenlink verfügbar")) or "Wähle einen Hub aus."
         end
         for i,entry in ipairs(entries) do
             local index=i
-            local card=section(panel)
+            local card=section(library)
             local name=label(card,entry.name,10,4,180,22,16,C.white,Enum.Font.GothamBold)
             local key=label(card,entry.key,10,28,180,18,11,C.muted,Enum.Font.GothamMedium)
             local hint=label(card,entry.hint,10,47,180,25,11,C.muted)
@@ -2454,6 +2460,16 @@ local criminal={
                 status.Text="Falsches Spiel."; return
             end
             local entry=entries[selected]
+            if not entry.url then
+                if type(setclipboard)=="function" then
+                    local copied=pcall(setclipboard,entry.source)
+                    status.Text=copied and "Quellenlink kopiert | Kein direkter Loader" or "Kopieren fehlgeschlagen | Log prüfen"
+                else
+                    status.Text="Quellenlink im Log | Kein direkter Loader"
+                end
+                print("[Inxv] "..entry.name.." Quelle: "..entry.source)
+                return
+            end
             busy=true; refresh()
             task.spawn(function()
                 local ok,fn=pcall(function()
@@ -2486,16 +2502,21 @@ local criminal={
             rect(panel,0,0,w,h)
             rect(heading,12,4,w-24,22)
             rect(warning,12,26,w-24,wide and 24 or 32)
-            local cw=wide and (w-34)/2 or w-24
-            local ch=wide and 110 or 130
+            local top=wide and 54 or 66
+            local listW=w-24
+            rect(library,12,top,listW,math.max(40,h-top-60))
+            local cols=wide and 2 or 1
+            local cw=(listW-8-(cols-1)*8)/cols
+            local ch=wide and 110 or 126
             for i,q in ipairs(cards) do
-                local x=wide and 12+(i-1)*(cw+10) or 12
-                local y=wide and 54 or 66+(i-1)*(ch+8)
+                local x=((i-1)%cols)*(cw+8)
+                local y=math.floor((i-1)/cols)*(ch+8)
                 rect(q.card,x,y,cw,ch)
                 rect(q.name,10,4,cw-20,22); rect(q.key,10,27,cw-20,18)
                 rect(q.hint,10,46,cw-20,wide and 18 or 28)
                 rect(q.pick,10,ch-42,cw-20,36)
             end
+            library.CanvasSize=UDim2.fromOffset(0,math.ceil(#cards/cols)*(ch+8))
             rect(status,12,h-55,w-24,18)
             local backW=wide and 112 or 95
             rect(start,12,h-37,w-30-backW,34)
@@ -3802,13 +3823,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 0 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 1 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 0 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 1 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
