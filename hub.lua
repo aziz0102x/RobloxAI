@@ -1,4 +1,4 @@
--- Inxv Hub v11.1 Beta | Mobile-first module launcher
+-- Inxv Hub v11.2 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 1 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 1 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2592,23 +2592,28 @@ local upgradeKill={
         end
         local function joystickPoint(p)
             local view=currentView()
-            return p.X>=0 and p.X<=view.X*0.44 and p.Y>=view.Y*0.48 and p.Y<=view.Y and menuClear()
+            return p.X>=0 and p.X<=view.X*0.44 and p.Y>=view.Y*0.42 and p.Y<=view.Y and menuClear()
         end
         local function joystickSafe(p)
-            if not joystickPoint(p) then return false end
+            if not joystickPoint(p) then return false,"Bereich / Menü" end
             local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
-            if not ok then return false end
+            if not ok then return false,"GUI-Abfrage fehlgeschlagen" end
             for _,obj in ipairs(objects) do
-                if obj:IsDescendantOf(gui) then return false end
-                local item=obj
-                while item and item~=pg do
-                    local name=norm(item.Name)
-                    if name:find("shop",1,true) or name:find("purchase",1,true) or name:find("robux",1,true) or name:find("claim",1,true) or name:find("buy",1,true) then return false end
-                    if item:IsA("GuiButton") then
-                        local n=norm(item.Name)
-                        if not (n:find("joystick",1,true) or n:find("thumbstick",1,true) or n:find("move",1,true)) then return false end
+                if obj:IsDescendantOf(gui) then
+                    -- The transparent, inactive full-screen SafeViewport is not an input blocker.
+                    if obj:IsDescendantOf(shell) or obj:IsA("GuiButton") or obj:IsA("TextBox") or obj.Active then
+                        return false,"Hub-Steuerung: "..obj.Name
                     end
-                    item=item.Parent
+                else
+                    local item=obj
+                    while item and item~=pg do
+                        local name=norm(item.Name)
+                        if name:find("shop",1,true) or name:find("purchase",1,true) or name:find("robux",1,true) or name:find("claim",1,true) or name:find("buy",1,true) then return false,"Menü: "..item.Name end
+                        if item:IsA("GuiButton") or item:IsA("TextBox") then
+                            if not (name:find("joystick",1,true) or name:find("thumbstick",1,true) or name:find("move",1,true)) then return false,"Taste: "..item.Name end
+                        end
+                        item=item.Parent
+                    end
                 end
             end
             return true
@@ -2800,8 +2805,10 @@ local upgradeKill={
                 local token=auto.calibrationToken
                 task.delay(20,function()
                     if alive and not dead and auto.pending and token==auto.calibrationToken then
+                        local stage=tostring(auto.pending)
                         setAuto(false)
                         status.Text="Kalibrierung abgelaufen | Auto Play erneut starten."
+                        warn("[INXV AUTOPLAY] Kalibrierung abgelaufen: "..stage)
                     end
                 end)
             end
@@ -2821,8 +2828,13 @@ local upgradeKill={
         bind(UIS.TouchStarted,function(input)
             if not alive or dead or auto.pending~="joystick" or followLearnInput or not minimized then return end
             local p=Vector2.new(input.Position.X,input.Position.Y)
-            if not joystickSafe(p) then return end
+            local valid,why=joystickSafe(p)
+            if not valid then
+                if joystickPoint(p) then print("[INXV AUTOPLAY] Joystick blockiert: "..tostring(why)) end
+                return
+            end
             followLearnInput=input; followLearnStart=p; followLearnMax=0
+            print(string.format("[INXV AUTOPLAY] Joystick Touch erkannt: %.0f, %.0f",p.X,p.Y))
         end,pageConnections)
         bind(UIS.TouchMoved,function(input)
             if auto.pending~="joystick" or input~=followLearnInput or not followLearnStart then return end
@@ -2835,10 +2847,13 @@ local upgradeKill={
             local distance=math.max(followLearnMax,(p-followLearnStart).Magnitude)
             local origin=followLearnStart
             followLearnInput=nil; followLearnStart=nil; followLearnMax=0
-            if distance<15 then return end
+            if distance<10 then
+                print(string.format("[INXV AUTOPLAY] Joystick Weg zu kurz: %.1f px",distance))
+                return
+            end
             followOrigin=origin; followView=currentView()
             followRadius=math.clamp(distance,24,math.max(24,math.min(70,followView.Y*0.18)))
-            print("[INXV AUTOPLAY] Joystick gelernt")
+            print(string.format("[INXV AUTOPLAY] Joystick gelernt: %.0f, %.0f | Weg %.1f",origin.X,origin.Y,distance))
             setAuto(true)
         end,pageConnections)
         auto.btn=ctx.button(panel,"AUTO PLAY: AUS",12,0,128,30,function() setAuto(not (auto.active or auto.pending)) end,pageConnections,C.card,C.cyan)
@@ -2885,7 +2900,12 @@ local upgradeKill={
             local flat=Vector3.new(delta.X,0,delta.Z)
             if flat.Magnitude<0.7 then releaseMove(); auto.walkSince=nil; return true end
             local camera=WS.CurrentCamera
-            if not camera or not joystickSafe(followOrigin) then releaseMove(); return false end
+            local clearOrigin,why=joystickSafe(followOrigin)
+            if not camera or not clearOrigin then
+                releaseMove()
+                if not clearOrigin then auto.report("Joystick blockiert",tostring(why)) end
+                return false
+            end
             local f=camera.CFrame.LookVector
             f=Vector3.new(f.X,0,f.Z)
             if f.Magnitude<0.01 then releaseMove(); return false end
@@ -2911,7 +2931,7 @@ local upgradeKill={
             end
             local strength=math.clamp(flat.Magnitude/3,0.40,1)
             local point=followOrigin+Vector2.new(dir:Dot(right),-dir:Dot(f))*followRadius*strength
-            point=Vector2.new(math.clamp(point.X,1,followView.X*0.44),math.clamp(point.Y,followView.Y*0.48,followView.Y-2))
+            point=Vector2.new(math.clamp(point.X,1,followView.X*0.44),math.clamp(point.Y,followView.Y*0.42,followView.Y-2))
             moveService=moveService or game:GetService("VirtualInputManager")
             if not moveHeld then
                 moveService:SendTouchEvent(moveTouchId,Enum.UserInputState.Begin.Value,followOrigin.X,followOrigin.Y)
@@ -3594,13 +3614,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 1 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 2 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 1 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 2 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
