@@ -1,4 +1,4 @@
--- Inxv Hub v13.5 Beta | Mobile-first module launcher
+-- Inxv Hub v13.6 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 3 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4413,171 +4413,106 @@ local horse={
     end
 }
 table.insert(modules,horse)
--- Universal opt-in UI autoclicker: ordinary input, never blind server remote calls.
+-- Universal ServerClick for developer-authorized, zero-argument ClickEvent endpoints.
+-- The experience owner must opt in via a server-created attribute on the remote.
 local universalClick={
-    id="universal-click",title="Universal ClickEvent",description="Game button / up to 500 input attempts",icon="U",demo=true,
+    id="universal-click",title="Universal ServerClick",description="ClickEvent / 200 CPS max",icon="U",demo=true,
     build=function(ctx)
         local panel=section(ctx.body)
         local RS=game:GetService("RunService")
-        local alive,running,learning=true,false,false
-        local rate=500
-        local credit,sent,received=0,0,0
-        local prevSent,prevReceived=0,0
+        local storage=game:GetService("ReplicatedStorage")
+        local alive,running=true,false
+        local rate=200
+        local remote=nil
+        local credit,sent,previous,measured=0,0,0,0
         local sampleAt=os.clock()
-        local measured,confirmed=0,0
-        local target,offset,watch,driver,pressed=nil,nil,nil,nil,nil
-        local touchId=987661
-        local heading=label(panel,"UNIVERSAL / AUTOCLICK",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Spiel-Taste wählen | 500 CPS Soll",12,28,270,20,11,C.muted)
-        local rateLabel=label(panel,"500 CPS",12,52,120,34,18,C.white,Enum.Font.GothamBold)
+        local message="ClickEvent suchen"
+        local heading=label(panel,"UNIVERSAL / SERVERCLICK",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Freigegebenes ClickEvent | Keine Touch-Eingaben",12,28,270,22,11,C.muted)
+        local rateLabel=label(panel,"200 CPS",12,52,120,34,18,C.white,Enum.Font.GothamBold)
         rateLabel.TextXAlignment=Enum.TextXAlignment.Center
-        local status=label(panel,"Ziel: keine Taste gewählt",12,94,270,22,12,C.cyan)
-        local total=label(panel,"Gesendet: 0 | Aktiviert: 0",12,119,270,22,11,C.muted)
-        local icon=make("TextButton",safe,{Name="UniversalClickIcon",AnchorPoint=Vector2.new(1,0.5),
+        local status=label(panel,"ClickEvent suchen",12,94,270,24,12,C.cyan)
+        local total=label(panel,"Gesendet: 0 | Serverannahme unbestaetigt",12,119,270,22,11,C.muted)
+        local icon=make("TextButton",safe,{Name="UniversalServerClickIcon",AnchorPoint=Vector2.new(1,0.5),
             Position=UDim2.new(1,-14,0.38,0),Size=UDim2.fromOffset(48,48),BackgroundColor3=C.card,
-            TextColor3=C.cyan,Text="AC",TextSize=15,Font=Enum.Font.GothamBold,AutoButtonColor=false,
+            TextColor3=C.cyan,Text="SC",TextSize=15,Font=Enum.Font.GothamBold,AutoButtonColor=false,
             BorderSizePixel=0,Visible=false,ZIndex=30})
         corner(icon,24); local ring=stroke(icon,C.cyan,1.5)
-        local hint=make("TextLabel",icon,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,1,3),
-            Size=UDim2.fromOffset(150,24),BackgroundColor3=C.bg,BackgroundTransparency=0.1,
-            TextColor3=C.white,TextSize=10,TextWrapped=true,Text="",ZIndex=31})
-        corner(hint,7)
         local toggle
-        local message="Ziel: keine Taste gewählt"
         local function paint()
-            if toggle then toggle.Text=running and "AUTOCLICK: AN" or "AUTOCLICK: AUS" end
+            if toggle then toggle.Text=running and "SERVERCLICK: AN" or "SERVERCLICK: AUS" end
             rateLabel.Text=tostring(rate).." CPS Soll"
             status.Text=message
-            total.Text=string.format("Versuche: %d | Aktiviert: %d",sent,received)
-            icon.Text=learning and "?" or (running and "STOP" or "AC")
+            total.Text=string.format("Gesendet: %d | %.0f/s | Annahme unbekannt",sent,measured)
+            icon.Text=running and "STOP" or "SC"
             icon.TextColor3=running and C.green or C.cyan
             ring.Color=running and C.green or C.cyan
-            hint.Text=running and string.format("%.0f / %.0f CPS",measured,confirmed) or (learning and "Spieltaste antippen" or (target and "Start" or "Ziel wählen"))
             icon.Visible=alive and minimized
         end
-        local function release()
-            if pressed and driver then
-                local p=pressed; pressed=nil
-                pcall(function() driver:SendTouchEvent(touchId,Enum.UserInputState.End.Value,p.X,p.Y) end)
-            end
-        end
         local function stop(reason)
-            running=false; learning=false; credit=0; release()
-            measured=0; confirmed=0
+            running=false; credit=0; measured=0
             if reason then message=reason end
             if alive and not dead then paint() end
         end
-        local function menuClear()
-            if GS.MenuIsOpen or UIS:GetFocusedTextBox() then return false end
-            local ok,open=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
-            return not (ok and open)
-        end
         local function allowed(o)
-            if not o or not o:IsA("GuiButton") or not o:IsDescendantOf(pg) or o:IsDescendantOf(gui) then return false end
-            local forbidden={"shop","purchase","robux","buy","kaufen","trade","premium","gamepass","donate","gift","delete","löschen","settings","exit","leave","close"}
-            local item=o
-            while item and item~=pg do
-                if item:IsA("GuiObject") then
-                    if not item.Visible or not item.Interactable then return false end
-                elseif item:IsA("ScreenGui") and not item.Enabled then return false end
-                local n=string.lower(item.Name..(item:IsA("TextButton") and (" "..item.Text) or ""))
-                for _,word in ipairs(forbidden) do if n:find(word,1,true) then return false end end
-                item=item.Parent
-            end
-            return true
+            return o and o:IsA("RemoteEvent") and o.Name=="ClickEvent"
+                and o:IsDescendantOf(storage) and o:GetAttribute("InxvAllowServerClick")==true
         end
-        local function at(p)
-            local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
-            if not ok then return nil end
-            for _,obj in ipairs(objects) do
-                if obj:IsDescendantOf(gui) then
-                    if obj:IsDescendantOf(shell) or obj:IsDescendantOf(icon) or obj:IsA("GuiButton") or obj:IsA("TextBox") or obj.Active then return nil end
-                else
-                    local item=obj
-                    while item and item~=pg do
-                        if item:IsA("GuiButton") then
-                            if not item.Visible or not item.Interactable then break end
-                            return allowed(item) and item or nil
-                        elseif item:IsA("TextBox") then return nil end
-                        item=item.Parent
-                    end
+        local function scan()
+            stop()
+            remote=nil
+            local matches,seen={},0
+            for _,o in ipairs(storage:GetDescendants()) do
+                if o:IsA("RemoteEvent") and o.Name=="ClickEvent" then
+                    seen=seen+1
+                    if allowed(o) then matches[#matches+1]=o end
                 end
             end
-            return nil
-        end
-        local function choose()
-            stop("Spieltaste einmal antippen")
-            learning=true
-            if not minimized then toggleMin() end
+            if #matches==1 then
+                remote=matches[1]
+                message="Bereit: "..remote:GetFullName()
+            elseif #matches>1 then message="Mehrere freigegebene ClickEvents"
+            elseif seen>0 then message="ClickEvent ohne Entwicklerfreigabe"
+            else message="Kein passendes ClickEvent gefunden" end
+            print("[INXV SERVERCLICK] "..message)
             paint()
         end
-        local function selectPoint(p)
-            if not alive or dead or not learning or not minimized or not menuClear() then return end
-            local o=at(p)
-            if not o then message="Keine geeignete Spieltaste"; paint(); return end
-            local sz=o.AbsoluteSize
-            if sz.X<1 or sz.Y<1 then return end
-            if watch then watch:Disconnect(); watch=nil end
-            target=o
-            offset=Vector2.new(math.clamp((p.X-o.AbsolutePosition.X)/sz.X,0.1,0.9),math.clamp((p.Y-o.AbsolutePosition.Y)/sz.Y,0.1,0.9))
-            watch=o.Activated:Connect(function() if running and alive then received=received+1 end end)
-            learning=false; message="Ziel: "..o.Name
-            print("[INXV CLICK] Ziel: "..o:GetFullName())
-            paint()
-        end
-        bind(UIS.TouchTap,function(points)
-            if #points==1 then selectPoint(points[1]) end
-        end,pageConnections)
-        bind(UIS.InputEnded,function(input)
-            if input.UserInputType==Enum.UserInputType.MouseButton1 then selectPoint(Vector2.new(input.Position.X,input.Position.Y)) end
-        end,pageConnections)
         local function start()
             if running then stop("Gestoppt"); return end
-            if not target or not allowed(target) then choose(); return end
-            local ok,v=pcall(function() return game:GetService("VirtualInputManager") end)
-            if not ok or not v then stop("Touch-API nicht verfügbar"); return end
-            driver=v
+            if not allowed(remote) then scan() end
+            if not allowed(remote) then return end
             if not minimized then toggleMin() end
-            learning=false; running=true; credit=0
-            prevSent=sent; prevReceived=received; sampleAt=os.clock()
-            message="Klickt: "..target.Name
+            running=true; credit=0; previous=sent; sampleAt=os.clock()
+            message="ServerClick: "..remote.Name
             paint()
         end
-        local minus=ctx.button(panel,"−",12,52,50,34,function() rate=math.max(10,rate-50); paint() end,pageConnections)
-        local plus=ctx.button(panel,"+",12,52,50,34,function() rate=math.min(500,rate+50); paint() end,pageConnections)
-        toggle=ctx.button(panel,"AUTOCLICK: AUS",12,145,270,34,start,pageConnections,C.card,C.cyan)
-        local pick=ctx.button(panel,"Taste wählen",12,0,120,32,choose,pageConnections)
+        local minus=ctx.button(panel,"−",12,52,50,34,function() rate=math.max(10,rate-10); paint() end,pageConnections)
+        local plus=ctx.button(panel,"+",12,52,50,34,function() rate=math.min(200,rate+10); paint() end,pageConnections)
+        toggle=ctx.button(panel,"SERVERCLICK: AUS",12,143,270,34,start,pageConnections,C.card,C.cyan)
+        local find=ctx.button(panel,"Event suchen",12,0,120,32,scan,pageConnections)
         local back=ctx.button(panel,"Bibliothek",12,0,120,32,function() renderHub() end,pageConnections)
-        bind(icon.Activated,function() if learning then stop("Auswahl abgebrochen") else start() end end,pageConnections)
+        bind(icon.Activated,start,pageConnections)
         bind(RS.Heartbeat,function(dt)
             if not alive or dead then return end
             if icon.Visible~=minimized then paint() end
             if not running then return end
-            if not minimized or not menuClear() then stop("Menü / Pause"); return end
-            if not allowed(target) then stop("Spieltaste nicht sichtbar"); return end
-            local sz=target.AbsoluteSize
-            local p=target.AbsolutePosition+Vector2.new(sz.X*offset.X,sz.Y*offset.Y)
-            if at(p)~=target then stop("Spieltaste verdeckt"); return end
+            if not minimized or GS.MenuIsOpen or UIS:GetFocusedTextBox() then stop("Menue / Pause"); return end
+            if not allowed(remote) then stop("Freigabe oder Event entfernt"); return end
             credit=math.min(credit+math.min(dt,0.05)*rate,10)
             local n=math.floor(credit); credit=credit-n
             for i=1,n do
-                if not running then break end
-                local ok,err=pcall(function()
-                    pressed=p
-                    driver:SendTouchEvent(touchId,Enum.UserInputState.Begin.Value,p.X,p.Y)
-                    driver:SendTouchEvent(touchId,Enum.UserInputState.End.Value,p.X,p.Y)
-                    pressed=nil
-                end)
-                if not ok then release(); stop("Touch-API Fehler | Log"); warn("[INXV CLICK] "..tostring(err)); return end
+                if not running or not allowed(remote) then break end
+                local ok,err=pcall(function() remote:FireServer() end)
+                if not ok then
+                    warn("[INXV SERVERCLICK] "..tostring(err))
+                    stop("ServerClick Fehler | Log"); return
+                end
                 sent=sent+1
             end
             local now=os.clock()
             if now-sampleAt>=1 then
-                measured=(sent-prevSent)/(now-sampleAt); confirmed=(received-prevReceived)/(now-sampleAt)
-                prevSent=sent; prevReceived=received; sampleAt=now
-                message=string.format("%.0f versucht/s | %.0f aktiviert/s",measured,confirmed)
-                print("[INXV CLICK] "..message)
-                paint()
+                measured=(sent-previous)/(now-sampleAt)
+                previous=sent; sampleAt=now; paint()
             end
         end,pageConnections)
         bind(UIS.WindowFocusReleased,function() stop("Fokus verloren") end,pageConnections)
@@ -4589,12 +4524,11 @@ local universalClick={
             rect(status,12,94,w-24,24); rect(total,12,119,w-24,22)
             rect(toggle,12,143,w-24,34)
             local half=(w-32)/2
-            rect(pick,12,h-39,half,32); rect(back,20+half,h-39,half,32)
+            rect(find,12,h-39,half,32); rect(back,20+half,h-39,half,32)
         end
-        fit(); paint()
+        fit(); scan()
         return function()
-            alive=false; running=false; learning=false; release()
-            if watch then watch:Disconnect() end
+            alive=false; running=false; credit=0; remote=nil
             if icon.Parent then icon:Destroy() end
         end
     end
@@ -4621,13 +4555,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 5 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 6 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 5 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 6 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
