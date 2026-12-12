@@ -1,4 +1,4 @@
--- Inxv Hub v9.6 Beta | Mobile-first module launcher
+-- Inxv Hub v9.7 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 9 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2947,6 +2947,8 @@ local upgradeKill={
         local followRoot=nil
         local followDestination=nil
         local followTime=0
+        local lastFollowStatus=nil
+        local lastFollowLog=0
         local modelCache={}
         local tpIcon=make("TextButton",safe,{
             Name="TPLockIcon",AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-14,0.40,0),
@@ -2968,6 +2970,22 @@ local upgradeKill={
         corner(targetDot,3)
         local tpText=label(tpIcon,"TP",0,30,48,13,9,C.white,Enum.Font.GothamBold)
         tpText.TextXAlignment=Enum.TextXAlignment.Center; tpText.ZIndex=26
+        local tpHint=make("TextLabel",tpIcon,{
+            AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,1,4),
+            Size=UDim2.fromOffset(148,24),BackgroundColor3=C.bg,BackgroundTransparency=0.18,
+            BorderSizePixel=0,Text="",TextColor3=C.white,TextSize=10,
+            Font=Enum.Font.GothamMedium,Visible=false,ZIndex=24
+        })
+        corner(tpHint,7)
+        local function reportFollow(short,detail)
+            tpHint.Text=short
+            tpHint.Visible=followEnabled or short=="Korrigiert" or short=="Fehler"
+            status.Text="TP Lock | "..detail
+            if lastFollowStatus~=detail and os.clock()-lastFollowLog>=0.5 then
+                lastFollowStatus=detail; lastFollowLog=os.clock()
+                print("[INXV TP] "..detail)
+            end
+        end
         local followButton
         local function paintTP(acquired)
             if not tpIcon.Parent then return end
@@ -2982,7 +3000,9 @@ local upgradeKill={
             followEnabled=v
             followRoot=nil; followDestination=nil; followTime=0
             paintTP(false)
-            status.Text=reason or (v and "TP Lock aktiv | 10 Studs | manuell schlagen" or "TP Lock aus")
+            lastFollowStatus=nil; lastFollowLog=-math.huge
+            reportFollow(v and "Suche..." or (reason and "Korrigiert" or "AUS"),
+                reason or (v and "Aktiv | 10 Studs | manuell schlagen" or "Aus"))
             if v and not minimized then toggleMin() end
         end
         bind(tpIcon.Activated,function() if alive and not dead then setFollow(not followEnabled) end end,pageConnections)
@@ -2990,33 +3010,61 @@ local upgradeKill={
         followButton.TextSize=11
         local function rootOf(model)
             if not model or not model:IsA("Model") or not model:IsDescendantOf(WS) then return nil end
-            local h=model:FindFirstChildOfClass("Humanoid")
+            local h=model:FindFirstChildWhichIsA("Humanoid",true)
             if h and h.Health<=0 then return nil end
-            local r=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-                or model:FindFirstChild("RootPart") or model:FindFirstChild("Root")
-                or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+            local r=h and h.RootPart
+            if not r then
+                for _,name in ipairs({"HumanoidRootPart","RootPart","Root","Torso","UpperTorso","LowerTorso"}) do
+                    local part=model:FindFirstChild(name,true)
+                    if part and part:IsA("BasePart") then r=part; break end
+                end
+            end
+            r=r or model.PrimaryPart
+            if not r then
+                local head=model:FindFirstChild("Head",true)
+                if head and head:IsA("BasePart") then
+                    local assembly=head.AssemblyRootPart
+                    if assembly and assembly:IsDescendantOf(model) then r=assembly end
+                end
+            end
             if r and r:IsA("BasePart") and r:IsDescendantOf(model) then return r,h end
+        end
+        local function ownerOf(model)
+            for _,key in ipairs({"UserId","OwnerUserId","PlayerUserId","OwnerId","PlayerId"}) do
+                local value=tonumber(model:GetAttribute(key))
+                if value and value>0 then return Players:GetPlayerByUserId(value) end
+            end
+            for _,key in ipairs({"Owner","Player","PlayerRef","CharacterOwner"}) do
+                local v=model:FindFirstChild(key)
+                if v and v:IsA("ObjectValue") and v.Value and v.Value:IsA("Player") then return v.Value end
+            end
+            return nil
         end
         local function ownedModel(model,p)
             if not model or not model:IsA("Model") then return false end
             if model==p.Character then return true end
-            if Players:GetPlayerFromCharacter(model) then return false end
-            local owner=model:GetAttribute("UserId") or model:GetAttribute("OwnerUserId") or model:GetAttribute("PlayerUserId")
-            if owner~=nil then return tonumber(owner)==p.UserId end
+            local direct=Players:GetPlayerFromCharacter(model)
+            if direct then return direct==p end
+            local owner=ownerOf(model)
+            if owner then return owner==p end
             return model.Name==p.Name
         end
         local lastModelScan=0
         local function refreshModels()
             if os.clock()<lastModelScan then return end
             lastModelScan=os.clock()+1
-            local byName,byId={},{}
-            for _,p in ipairs(Players:GetPlayers()) do byName[p.Name]=p; byId[p.UserId]=p end
+            local byName={}
+            for _,p in ipairs(Players:GetPlayers()) do byName[p.Name]=p end
             table.clear(modelCache)
             for _,m in ipairs(WS:GetDescendants()) do
                 if m:IsA("Model") then
-                    local owner=m:GetAttribute("UserId") or m:GetAttribute("OwnerUserId") or m:GetAttribute("PlayerUserId")
-                    local p=owner~=nil and byId[tonumber(owner)] or byName[m.Name]
-                    if p and ownedModel(m,p) and rootOf(m) and not modelCache[p] then modelCache[p]=m end
+                    local p=ownerOf(m) or byName[m.Name]
+                    if p and ownedModel(m,p) and rootOf(m) then
+                        if not modelCache[p] then modelCache[p]=m
+                        elseif modelCache[p]~=m and m:IsDescendantOf(modelCache[p]) then
+                            -- Keep the outer verified player model.
+                        elseif modelCache[p]:IsDescendantOf(m) then modelCache[p]=m end
+                    end
                 end
             end
         end
@@ -3024,6 +3072,17 @@ local upgradeKill={
             local c=p.Character
             local r,h=rootOf(c)
             if r then return c,r,h end
+            if p==player then
+                local camera=WS.CurrentCamera
+                local item=camera and camera.CameraSubject
+                while item and item~=WS do
+                    if item:IsA("Model") and ownedModel(item,p) then
+                        r,h=rootOf(item)
+                        if r then return item,r,h end
+                    end
+                    item=item.Parent
+                end
+            end
             refreshModels()
             c=modelCache[p]
             if ownedModel(c,p) then
@@ -3033,8 +3092,16 @@ local upgradeKill={
         end
         local function followStep()
             local c,r,h=resolvePlayer(player)
-            if not c or not r then paintTP(false); status.Text="TP Lock | eigenes Spielermodell fehlt"; return end
-            if r.Anchored or (h and h.SeatPart) then paintTP(false); return end
+            if not c or not r then
+                paintTP(false)
+                local camera=WS.CurrentCamera
+                local subject=camera and camera.CameraSubject
+                reportFollow("Kein Modell","Eigenes Modell fehlt | Character: "..(player.Character and player.Character:GetFullName() or "nil").." | CameraSubject: "..(subject and subject:GetFullName() or "nil"))
+                return
+            end
+            if r.Anchored or (h and h.SeatPart) then
+                paintTP(false); reportFollow("Blockiert",r.Anchored and "Root verankert" or "Charakter sitzt"); return
+            end
             if followDestination and followRoot==r then
                 local elapsed=os.clock()-followTime
                 if elapsed<0.7 and (r.Position-followDestination).Magnitude>7 then
@@ -3044,39 +3111,50 @@ local upgradeKill={
             end
             local closest,closestRoot,closestPlayer=nil,nil,nil
             local best=followRange+0.001
+            local resolved,nearestDistance=0,math.huge
             for _,p in ipairs(Players:GetPlayers()) do
                 if p~=player then
                     local m,tr=resolvePlayer(p)
                     if m and tr and m~=c and not m:FindFirstChildOfClass("ForceField") then
                         local d=(tr.Position-r.Position).Magnitude
+                        resolved=resolved+1; nearestDistance=math.min(nearestDistance,d)
                         if d<best then best=d; closest=m; closestRoot=tr; closestPlayer=p end
                     end
                 end
             end
             if not closestRoot then
                 followDestination=nil; followRoot=nil
-                paintTP(false); status.Text="TP Lock | kein Spieler innerhalb 10 Studs"; return
+                paintTP(false)
+                reportFollow(resolved==0 and "Keine Modelle" or "Außer Reichweite",
+                    resolved==0 and "Keine anderen Spielermodelle erkannt" or string.format("%d Modelle | nächster: %.1f Studs",resolved,nearestDistance))
+                return
             end
             local look=closestRoot.CFrame.LookVector
             local flat=Vector3.new(look.X,0,look.Z)
-            if flat.Magnitude<0.001 then return end
+            if flat.Magnitude<0.001 then reportFollow("Keine Richtung","Gegnerrichtung nicht verfügbar"); return end
             flat=flat.Unit
             local dest=closestRoot.Position-flat*behindDistance
             local delta=dest-r.Position
-            if delta.Magnitude>followRange+behindDistance then return end
+            if delta.Magnitude>followRange+behindDistance then reportFollow("Außer Reichweite","Zielposition zu weit"); return end
             local ray=RaycastParams.new()
             ray.FilterType=Enum.RaycastFilterType.Exclude
             ray.FilterDescendantsInstances={c,closest}
+            ray.RespectCanCollide=true
             if WS:Raycast(r.Position,delta,ray) then
-                paintTP(false); status.Text="TP Lock | Weg blockiert"; return
+                paintTP(false); reportFollow("Weg blockiert","Kollision auf dem Weg"); return
             end
             if delta.Magnitude>0.6 then
                 local desired=CFrame.lookAt(dest,dest+flat)
                 c:PivotTo(desired*r.CFrame:ToObjectSpace(c:GetPivot()))
+                local errorDistance=(r.Position-dest).Magnitude
+                if errorDistance>1.5 then
+                    setFollow(false,"Position lokal nicht übernommen")
+                    return
+                end
                 followRoot=r; followDestination=dest; followTime=os.clock()
             end
             paintTP(true)
-            status.Text="TP Lock | "..closestPlayer.Name.." | manuell schlagen"
+            reportFollow("Ziel erfasst","Ziel erfasst | manuell schlagen")
         end
         local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
         paintTP(false)
@@ -3754,13 +3832,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 6 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 7 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 6 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 9 . 7 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
