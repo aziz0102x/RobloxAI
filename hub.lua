@@ -1,4 +1,4 @@
--- Inxv Hub v9.9 Beta | Mobile-first module launcher
+-- Inxv Hub v10.0 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 9 . 9 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 0 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2952,6 +2952,7 @@ local upgradeKill={
         local followRoot=nil
         local followDestination=nil
         local followTime=0
+        local followPending=nil
         local lastFollowStatus=nil
         local lastFollowLog=0
         local modelCache={}
@@ -3004,7 +3005,7 @@ local upgradeKill={
             if v and (learning or diagnosing) then status.Text="Diagnose / Lernen zuerst beenden."; return end
             if v and enabled then setAura(false) end
             followEnabled=v
-            followRoot=nil; followDestination=nil; followTime=0
+            followRoot=nil; followDestination=nil; followTime=0; followPending=nil
             paintTP(false)
             lastFollowStatus=nil; lastFollowLog=-math.huge
             reportFollow(v and "Suche..." or (reason and "Korrigiert" or "AUS"),
@@ -3074,7 +3075,20 @@ local upgradeKill={
                 end
             end
         end
+        local function customCharacter(p)
+            -- Observed game-specific rig: Workspace.Characters.<Player.Name>.Torso.
+            local folder=WS:FindFirstChild("Characters")
+            local model=folder and folder:FindFirstChild(p.Name)
+            if not model or not model:IsA("Model") or model.Parent~=folder or not ownedModel(model,p) then return nil end
+            local torso=model:FindFirstChild("Torso")
+            if not torso or not torso:IsA("BasePart") then return nil end
+            local h=model:FindFirstChildWhichIsA("Humanoid",true)
+            if h and h.Health<=0 then return nil end
+            return model,torso,h
+        end
         local function resolvePlayer(p)
+            local custom,torso,customHumanoid=customCharacter(p)
+            if custom then return custom,torso,customHumanoid end
             local c=p.Character
             local r,h=rootOf(c)
             if r then return c,r,h end
@@ -3105,8 +3119,32 @@ local upgradeKill={
                 reportFollow("Kein Modell","Eigenes Modell fehlt | Character: "..(player.Character and player.Character:GetFullName() or "nil").." | CameraSubject: "..(subject and subject:GetFullName() or "nil"))
                 return
             end
-            if r.Anchored or (h and h.SeatPart) then
-                paintTP(false); reportFollow("Blockiert",r.Anchored and "Root verankert" or "Charakter sitzt"); return
+            local customModel,customTorso=customCharacter(player)
+            local isCustom=c==customModel and r==customTorso
+            if (r.Anchored and not isCustom) or (h and h.SeatPart) then
+                paintTP(false); reportFollow("Blockiert",r.Anchored and "Unbekanntes verankertes Modell" or "Charakter sitzt"); return
+            end
+            if followPending then
+                local pending=followPending
+                if pending.root~=r then
+                    setFollow(false,"Spielermodell gewechselt")
+                    return
+                end
+                if os.clock()-pending.time<0.20 then
+                    reportFollow("TP wird geprüft","Warte auf Positionsprüfung")
+                    return
+                end
+                followPending=nil
+                if (r.Position-pending.dest).Magnitude>1.5 then
+                    setFollow(false,"Spielcontroller hat Position überschrieben")
+                    return
+                end
+                local camera=WS.CurrentCamera
+                if pending.cameraStart and camera and pending.distance>=3 and (camera.CFrame.Position-pending.cameraStart).Magnitude<0.5 then
+                    setFollow(false,"Nur Modell bewegt | Kamera/Spielposition folgt nicht")
+                    return
+                end
+                print("[INXV TP] Custom-Modellposition lokal beibehalten; Serverposition unbestätigt")
             end
             if followDestination and followRoot==r then
                 local elapsed=os.clock()-followTime
@@ -3151,6 +3189,9 @@ local upgradeKill={
             end
             if delta.Magnitude>0.6 then
                 local desired=CFrame.lookAt(dest,dest+flat)
+                local camera=WS.CurrentCamera
+                local cameraBefore=camera and camera.CFrame.Position
+                -- Keep the anchored rig intact; no physics or server-controller changes.
                 c:PivotTo(desired*r.CFrame:ToObjectSpace(c:GetPivot()))
                 local errorDistance=(r.Position-dest).Magnitude
                 if errorDistance>1.5 then
@@ -3158,9 +3199,15 @@ local upgradeKill={
                     return
                 end
                 followRoot=r; followDestination=dest; followTime=os.clock()
+                if isCustom then
+                    followPending={root=r,dest=dest,time=followTime,cameraStart=cameraBefore,distance=delta.Magnitude}
+                    paintTP(false)
+                    reportFollow("TP wird geprüft","Custom-Torso bewegt | Positionsprüfung")
+                    return
+                end
             end
             paintTP(true)
-            reportFollow("Ziel erfasst","Ziel erfasst | manuell schlagen")
+            reportFollow("Ziel erfasst",isCustom and "Custom-Torso | lokal | manuell schlagen" or "Ziel erfasst | manuell schlagen")
         end
         -- Read-only movement probe: compare local-player model parts during manual walking.
         local movementBtn
@@ -4053,13 +4100,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 9 . 9 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 0 . 0 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 9 . 9 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 0 . 0 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
