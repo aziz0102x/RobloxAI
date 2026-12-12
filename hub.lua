@@ -1,4 +1,4 @@
--- Inxv Hub v11.4 Beta | Mobile-first module launcher
+-- Inxv Hub v12.0 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 1 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 2 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2512,8 +2512,10 @@ local upgradeKill={
     build=function(ctx)
         local panel=section(ctx.body)
         local alive=true
-        local auto={active=false,pending=false,tries=0,changes=0,blocked={},range=400,reach=4.5,lockRange=14,speedMultiplier=2.5,calibrationToken=0}
+        local auto={active=false,pending=false,tries=0,changes=0,blocked={},range=1000,reach=7,lockRange=25,speedMultiplier=2,scanInterval=1/30,calibrationToken=0}
         local setAuto
+        local aimBinding="InxvAutoPlayAim"
+        local runService=game:GetService("RunService")
         local lockControl,lockOffset,touchView=nil,nil,nil
         local followOrigin,followView,followRadius=nil,nil,nil
         local followLearnInput,followLearnStart,followLearnMax=nil,nil,0
@@ -2521,7 +2523,7 @@ local upgradeKill={
         local moveTouchId=987655
         local modelCache={}
         local heading=label(panel,"INXV / AUTO PLAY",12,8,270,24,16,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"400 Studs | nächster Gegner | Angriff halten | dynamisches Ausweichen",12,42,270,45,12,C.white)
+        local note=label(panel,"1000 Studs | 30 Scans/s | Kamera-Lock | 2x Tempo",12,42,270,45,12,C.white)
         note.TextWrapped=true
         local status=label(panel,"Auto Play aus",12,0,270,35,12,C.muted)
         status.TextWrapped=true
@@ -2573,27 +2575,6 @@ local upgradeKill={
             end
             return true
         end
-        local function lockAt(p)
-            local view=currentView()
-            if p.X<view.X*0.55 or p.Y<view.Y*0.50 or p.X>=view.X or p.Y>=view.Y or not menuClear() then return nil end
-            local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
-            if not ok then return nil end
-            for _,obj in ipairs(objects) do
-                if obj:IsDescendantOf(shell) then return nil end
-                local item=obj
-                while item and item~=pg do
-                    if item:IsA("GuiButton") or (item:IsA("GuiObject") and item.Active) then
-                        return lockAllowed(item) and item or nil
-                    end
-                    item=item.Parent
-                end
-            end
-            return nil
-        end
-        local function joystickPoint(p)
-            local view=currentView()
-            return p.X>=0 and p.X<=view.X*0.44 and p.Y>=view.Y*0.42 and p.Y<=view.Y and menuClear()
-        end
         local function effectiveGui(o)
             local item=o
             while item and item~=pg do
@@ -2603,6 +2584,34 @@ local upgradeKill={
                 item=item.Parent
             end
             return item==pg
+        end
+        local function lockAt(p)
+            local view=currentView()
+            if p.X<view.X*0.55 or p.Y<view.Y*0.50 or p.X>=view.X or p.Y>=view.Y or not menuClear() then return nil end
+            local ok,objects=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return nil end
+            for _,obj in ipairs(objects) do
+                if effectiveGui(obj) then
+                    if obj:IsDescendantOf(gui) then
+                        if obj:IsDescendantOf(shell) or obj:IsA("GuiButton") or obj:IsA("TextBox") or obj.Active then return nil end
+                    else
+                        local item=obj
+                        while item and item~=pg do
+                            if item:IsA("GuiButton") then
+                                if not item.Interactable then break end
+                                return lockAllowed(item) and item or nil
+                            elseif item:IsA("TextBox") then return nil
+                            end
+                            item=item.Parent
+                        end
+                    end
+                end
+            end
+            return nil
+        end
+        local function joystickPoint(p)
+            local view=currentView()
+            return p.X>=0 and p.X<=view.X*0.44 and p.Y>=view.Y*0.42 and p.Y<=view.Y and menuClear()
         end
         local function namedJoystick(item)
             local n=norm(item.Name)
@@ -2793,7 +2802,7 @@ local upgradeKill={
         end
         auto.releaseAttack=function()
             local p=auto.attackPoint
-            auto.attackPoint=nil
+            auto.attackPoint=nil; auto.attackControl=nil
             if p and auto.input then
                 pcall(function() auto.input:SendTouchEvent(987657,Enum.UserInputState.End.Value,p.X,p.Y) end)
             end
@@ -2804,30 +2813,57 @@ local upgradeKill={
                 pcall(function() h.WalkSpeed=auto.originalSpeed end)
             end
             auto.speedHumanoid=nil; auto.originalSpeed=nil; auto.appliedSpeed=nil
-            auto.speedStatus="normal"
+            auto.speedStatus="normal"; auto.speedSample=nil; auto.speedMeasured=nil
         end
-        auto.speed=function(h)
+        auto.speed=function(h,r,now)
             if auto.speedHumanoid~=h then auto.restoreSpeed() end
-            if not h or h.Health<=0 then auto.speedStatus="eigene Spielsteuerung"; return end
-            if auto.speedHumanoid==h then
-                if auto.appliedSpeed and math.abs(h.WalkSpeed-auto.appliedSpeed)>0.01 then
-                    auto.speedStatus="Spieltempo"
-                end
-                return
+            if h and h.Health>0 and not auto.speedHumanoid and h.WalkSpeed>0 then
+                auto.speedHumanoid=h; auto.originalSpeed=h.WalkSpeed
+                auto.appliedSpeed=h.WalkSpeed*auto.speedMultiplier
+                local ok=pcall(function() h.WalkSpeed=auto.appliedSpeed end)
+                print(string.format("[INXV AUTOPLAY] 2x WalkSpeed request: %.1f -> %.1f | %s",auto.originalSpeed,auto.appliedSpeed,tostring(ok)))
             end
-            local base=h.WalkSpeed
-            if base<=0 then return end
-            auto.speedHumanoid=h; auto.originalSpeed=base; auto.appliedSpeed=base*auto.speedMultiplier
-            local ok=pcall(function() h.WalkSpeed=auto.appliedSpeed end)
-            auto.speedStatus=ok and "2,5x angefragt" or "Spieltempo"
-            print("[INXV AUTOPLAY] WalkSpeed: "..auto.speedStatus)
+            if not auto.speedSample then
+                auto.speedSample={p=r.Position,t=now}
+            elseif now-auto.speedSample.t>=0.5 then
+                local d=r.Position-auto.speedSample.p
+                auto.speedMeasured=Vector3.new(d.X,0,d.Z).Magnitude/(now-auto.speedSample.t)
+                auto.speedSample={p=r.Position,t=now}
+            end
+            local speed=auto.speedMeasured and string.format("%.1f st/s",auto.speedMeasured) or "messe..."
+            if not h then
+                auto.speedStatus="Custom | "..speed
+            elseif auto.appliedSpeed and math.abs(h.WalkSpeed-auto.appliedSpeed)<0.01 then
+                auto.speedStatus="2x Soll | "..speed
+            else
+                auto.speedStatus="Spieltempo | "..speed
+            end
+        end
+        auto.clearPath=function()
+            auto.pathToken=(auto.pathToken or 0)+1
+            auto.pathBusy=false; auto.pathPoints=nil; auto.pathIndex=nil
+            auto.pathGoal=nil; auto.pathTime=nil
         end
         auto.stopMotion=function()
             releaseMove()
             auto.releaseAttack()
+            auto.aim=nil; auto.aimError=nil; auto.aimSince=nil
             auto.walkSince=nil
             auto.walkPos=nil
+            auto.clearPath()
         end
+        runService:BindToRenderStep(aimBinding,Enum.RenderPriority.Camera.Value+1,function(dt)
+            if not alive or dead or not auto.active or not auto.aim or not minimized then return end
+            local camera=WS.CurrentCamera
+            local part=auto.aim
+            if not camera or not part.Parent or not menuClear() then return end
+            local pos=camera.CFrame.Position
+            local target=part.Position
+            if (target-pos).Magnitude<0.1 then return end
+            local desired=CFrame.lookAt(pos,target)
+            camera.CFrame=camera.CFrame:Lerp(desired,1-math.exp(-35*math.min(dt,0.1)))
+            auto.aimError=math.deg(math.acos(math.clamp(camera.CFrame.LookVector:Dot((target-pos).Unit),-1,1)))
+        end)
         auto.control=function()
             if lockControl and lockOffset and currentView()==touchView and lockAllowed(lockControl) then return true end
             local gameGui=pg:FindFirstChild("Game")
@@ -2870,7 +2906,7 @@ local upgradeKill={
             else
                 auto.active=true
                 auto.tries=0; auto.changes=0; auto.switches=0; auto.blocked={}
-                auto.nextScan=0; auto.nextAttack=0
+                auto.nextScan=0; auto.nextAttack=0; auto.nextRoster=0
                 auto.retreatUntil=0; auto.lastProgress=os.clock()
                 auto.strafeSide=1; auto.nextStrafe=0
                 auto.paint()
@@ -2946,19 +2982,59 @@ local upgradeKill={
         auto.pick=function(c,r)
             local best,bestDistance=nil,auto.range
             local now=os.clock()
-            for _,p in ipairs(Players:GetPlayers()) do
-                if p~=player and (auto.blocked[p] or 0)<=now then
-                    local model,tr,h=resolvePlayer(p)
-                    if model and tr and model~=c and not model:FindFirstChildOfClass("ForceField") then
-                        local d=(tr.Position-r.Position).Magnitude
-                        if d>0.1 and d<bestDistance then
-                            bestDistance=d
-                            best={player=p,model=model,root=tr,h=h}
+            -- Resolve rigs at 4 Hz, read their live positions at up to 30 Hz.
+            if not auto.roster or now>=(auto.nextRoster or 0) then
+                auto.nextRoster=now+0.25
+                auto.roster={}
+                for _,p in ipairs(Players:GetPlayers()) do
+                    if p~=player then
+                        local model,tr,h=resolvePlayer(p)
+                        if model and tr and model~=c then
+                            auto.roster[#auto.roster+1]={player=p,model=model,root=tr,h=h}
                         end
                     end
                 end
             end
+            for _,t in ipairs(auto.roster) do
+                if t.player.Parent==Players and t.root.Parent and t.model:IsDescendantOf(WS)
+                    and (not t.h or t.h.Health>0) and not t.model:FindFirstChildOfClass("ForceField")
+                    and (auto.blocked[t.player] or 0)<=now then
+                    local offset=t.root.Position-r.Position
+                    local d=offset.Magnitude
+                    if d>0.1 and d<bestDistance then bestDistance=d; best=t end
+                end
+            end
             return best
+        end
+        auto.route=function(c,r,t,now)
+            local goal=t.root.Position
+            if not auto.pathBusy and (not auto.pathGoal or (goal-auto.pathGoal).Magnitude>10 or now-(auto.pathTime or 0)>1.5) then
+                auto.pathToken=(auto.pathToken or 0)+1
+                local token=auto.pathToken
+                auto.pathBusy=true; auto.pathGoal=goal; auto.pathTime=now
+                local origin=r.Position
+                local model=t.model
+                task.spawn(function()
+                    local ok,points=pcall(function()
+                        local path=PF:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=false,WaypointSpacing=4})
+                        path:ComputeAsync(origin,goal)
+                        if path.Status==Enum.PathStatus.Success then return path:GetWaypoints() end
+                    end)
+                    if not alive or dead or not auto.active or token~=auto.pathToken then return end
+                    auto.pathBusy=false
+                    if not auto.target or auto.target.model~=model then return end
+                    auto.pathPoints=ok and points or nil
+                    auto.pathIndex=2
+                end)
+            end
+            if auto.pathPoints then
+                local w=auto.pathPoints[auto.pathIndex]
+                while w and (w.Position-r.Position).Magnitude<3 do
+                    auto.pathIndex=auto.pathIndex+1; w=auto.pathPoints[auto.pathIndex]
+                end
+                if w then return w.Position-r.Position end
+            end
+            return goal-r.Position
         end
         auto.holdAttack=function(now)
             if not auto.control() then auto.releaseAttack(); return false end
@@ -2978,7 +3054,7 @@ local upgradeKill={
             return true
         end
         auto.skip=function(reason)
-            if auto.target then auto.blocked[auto.target.player]=os.clock()+1.5 end
+            if auto.target then auto.blocked[auto.target.player]=os.clock()+0.75 end
             auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0
             auto.chaseSince=nil; auto.bestDistance=nil
             auto.stopMotion()
@@ -3017,7 +3093,7 @@ local upgradeKill={
                 local rightDir=(dir*0.55-side*0.84).Unit
                 if clear(left) then dir=left elseif clear(rightDir) then dir=rightDir else releaseMove(); return false end
             end
-            local strength=1
+            local strength=math.clamp(flat.Magnitude/3,0.4,1)
             local point=followOrigin+Vector2.new(dir:Dot(right),-dir:Dot(f))*followRadius*strength
             point=Vector2.new(math.clamp(point.X,1,followView.X*0.44),math.clamp(point.Y,followView.Y*0.42,followView.Y-2))
             moveService=moveService or game:GetService("VirtualInputManager")
@@ -3057,15 +3133,17 @@ local upgradeKill={
             end
             if auto.char~=c then
                 auto.stopMotion(); auto.restoreSpeed()
-                auto.char=c; auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0
+                auto.char=c; auto.target=nil; auto.hp=nil; auto.engaged=nil; auto.nextScan=0; auto.nextRoster=0
             end
             local t=auto.target
             if now>=auto.nextScan or (t and not t.root.Parent) then
-                auto.nextScan=now+0.10
+                auto.nextScan=now+auto.scanInterval
                 local picked=auto.pick(c,r)
                 if (t and not picked) or (picked and (not t or picked.player~=t.player or picked.model~=t.model)) then
                     auto.releaseAttack()
-                    auto.nextAttack=now+0.12
+                    auto.clearPath()
+                    auto.aimError=nil; auto.aimSince=now
+                    auto.nextAttack=now+0.08
                     auto.hp=picked and picked.h and picked.h.Health or nil
                     auto.engaged=nil; auto.chaseSince=nil; auto.bestDistance=nil
                     auto.lastProgress=now
@@ -3076,9 +3154,10 @@ local upgradeKill={
             end
             if not t or not t.root.Parent or (t.h and t.h.Health<=0) then
                 auto.stopMotion(); auto.restoreSpeed(); auto.target=nil; auto.engaged=nil
-                auto.report("Suche...","Kein Gegner innerhalb 400 Studs"); return
+                auto.report("Suche...","Kein Gegner innerhalb 1000 Studs"); return
             end
-            auto.speed(h)
+            auto.aim=t.root
+            auto.speed(h or (player.Character and player.Character:FindFirstChildOfClass("Humanoid")),r,now)
             local offset=t.root.Position-r.Position
             local d=offset.Magnitude
             local flat=Vector3.new(offset.X,0,offset.Z)
@@ -3099,8 +3178,10 @@ local upgradeKill={
             ray.FilterDescendantsInstances={c,t.model}
             ray.RespectCanCollide=true
             local lineClear=not WS:Raycast(r.Position,offset,ray)
-            if d<=auto.lockRange and lineClear then
-                auto.holdAttack(now)
+            local aligned=auto.aimError and auto.aimError<=12
+            local held=false
+            if d<=auto.lockRange and lineClear and aligned then
+                held=auto.holdAttack(now)
             else
                 auto.releaseAttack()
             end
@@ -3109,30 +3190,31 @@ local upgradeKill={
                 if not auto.bestDistance or d<auto.bestDistance-0.8 then
                     auto.bestDistance=d; auto.chaseSince=now
                 end
-                if flat.Magnitude<0.7 or (auto.chaseSince and now-auto.chaseSince>5) or not auto.walk(c,r,t.model,offset) then
-                    auto.skip("Weg blockiert / kein Lauf-Fortschritt"); return
+                local delta=lineClear and offset or auto.route(c,r,t,now)
+                if flat.Magnitude<0.7 or (auto.chaseSince and now-auto.chaseSince>7) then
+                    auto.skip("Ziel ohne Lauf-Fortschritt"); return
                 end
-                auto.report("Verfolgt "..t.player.Name,string.format("Verfolgen | %.1f Studs | %s",d,auto.attackPoint and "Angriff hält" or "Anlauf")); return
+                if not auto.walk(c,r,t.model,delta) then
+                    releaseMove()
+                    auto.report("Wegplanung","Weg blockiert | neue Route")
+                    auto.route(c,r,t,now)
+                    return
+                end
+                auto.report("Verfolgt "..t.player.Name,string.format("Verfolgen | %.1f Studs | %s",d,held and "Angriff hält" or "Kamera-Lock")); return
             end
             auto.chaseSince=nil; auto.bestDistance=nil
+            releaseMove(); auto.walkSince=nil; auto.walkPos=nil
+            if not aligned then
+                auto.engaged=nil
+                auto.report("Anvisieren "..t.player.Name,"Warte auf Kameraausrichtung"); return
+            end
+            if not held then
+                auto.engaged=nil
+                auto.report("Angriff wartet","Angriffstaste verdeckt oder nicht sichtbar"); return
+            end
             if not auto.engaged then auto.engaged=now; auto.lastProgress=now end
-            if not auto.attackPoint then
-                auto.report("Angriff wartet","Angriffstaste verdeckt oder nicht sichtbar")
-            else
-                auto.report("Angriff "..t.player.Name,"Angriff wird gehalten | seitlich ausweichen")
-            end
-            if flat.Magnitude>0.15 then
-                if now>=(auto.nextStrafe or 0) then
-                    auto.strafeSide=-(auto.strafeSide or 1)
-                    auto.nextStrafe=now+0.65
-                end
-                local u=flat.Unit
-                local side=Vector3.new(-u.Z,0,u.X)*(auto.strafeSide or 1)
-                local adjust=math.clamp((flat.Magnitude-3.2)*0.7,-1,1)
-                if not auto.walk(c,r,t.model,(side+u*adjust)*3) then releaseMove() end
-            else
-                releaseMove()
-            end
+            -- Do not zig-zag out of attack range. First establish a held attack.
+            auto.report("Angriff "..t.player.Name,"Kamera-Lock | Angriff gehalten")
         end
         auto.paint()
         local reset=ctx.button(panel,"Steuerung neu lernen",12,0,130,38,function()
@@ -3169,13 +3251,14 @@ local upgradeKill={
                         warn("[INXV AUTOPLAY] "..tostring(err))
                     end
                 end
-                task.wait(auto.active and math.max(0.001,0.05-(os.clock()-started)) or 0.1)
+                if auto.active then runService.Heartbeat:Wait() else task.wait(0.1) end
             end
         end)
         return function()
             alive=false; auto.active=false; auto.pending=false
             auto.calibrationToken=auto.calibrationToken+1
             auto.stopMotion(); auto.restoreSpeed()
+            runService:UnbindFromRenderStep(aimBinding)
             if auto.icon.Parent then auto.icon:Destroy() end
             pcall(task.cancel,worker)
         end
@@ -3719,13 +3802,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 1 . 4 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 2 . 0 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 1 . 4 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 2 . 0 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
