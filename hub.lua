@@ -1,4 +1,4 @@
--- Inxv Hub v8.6 Beta | Mobile-first module launcher
+-- Inxv Hub v8.7 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 8 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 8 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2506,6 +2506,28 @@ local criminal={
     end
 }
 table.insert(modules,criminal)
+local upgradeKill={
+    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="Herca studio / Keyless ausstehend",icon="K",
+    places={[111681148421900]=true},universe=10776896401,
+    build=function(ctx)
+        local panel=section(ctx.body)
+        local heading=label(panel,"SCRIPTS / HERCA STUDIO",12,8,270,24,14,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Noch kein passendes Keyless-Script gefunden. Die älteren gleichnamigen Spiele haben andere IDs. Kein ungeprüfter Loader hinterlegt.",12,42,270,100,14,C.white)
+        note.TextWrapped=true
+        local info=label(panel,"Place: 111681148421900",12,0,270,20,11,C.muted)
+        local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
+        layoutPage=function(wide,w,h)
+            rect(panel,0,0,w,h)
+            rect(heading,12,8,w-24,24)
+            rect(note,12,40,w-24,math.max(60,h-125))
+            rect(info,12,h-76,w-24,20)
+            rect(back,12,h-50,w-24,44)
+        end
+        fit()
+        return function() end
+    end
+}
+table.insert(modules,upgradeKill)
 local horse={
     id="steal-wild-horse",title="Steal a Wild Horse",description="Startpunkt / Speed / Fly",icon="H",
     places={[108882317917336]=true},universe=10768532216,
@@ -3041,15 +3063,15 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal"}
-        local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 6 BETA   /   "..(tags[m.id] or "GAME")
+        local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
+        local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
+        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 7 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 8 . 6 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 8 . 7 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
