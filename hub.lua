@@ -1,4 +1,4 @@
--- Inxv Hub v8.8 Beta | Mobile-first module launcher
+-- Inxv Hub v8.9 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 8 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 8 . 9 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -2409,7 +2409,7 @@ local desert={
 }
 table.insert(modules,desert)
 local criminal={
-    id="criminal-simulator",title="Criminal Simulator",description="KillAura / Externe Scripts",icon="C",
+    id="criminal-simulator",title="Criminal Simulator",description="Xain01 / NexWorks",icon="C",
     places={[83048653078891]=true},universe=10769851460,
     build=function(ctx)
         local body=ctx.body
@@ -2424,106 +2424,6 @@ local criminal={
         local heading=label(panel,"EXTERNE SCRIPTS",12,4,270,24,13,C.purple,Enum.Font.GothamBold)
         local warning=label(panel,"Ungeprüfte Fremdscripts. Delta / LABS nicht getestet. Keine Käufe.",12,27,270,32,11,C.muted)
         warning.TextWrapped=true
-        local normalWarning=warning.Text
-        local auraEnabled=false
-        local auraEpoch=0
-        local auraBtn
-        local auraRange=10
-        local auraInterval=0.25
-        local auraToolNames={"crowbar","brechstange","baseball bat","baseballschläger","bat","knife","messer","fist","faust","machete","katana","sword","hammer","wrench","axe","club","melee","punch"}
-        local function equippedMelee(c)
-            for _,tool in ipairs(c:GetChildren()) do
-                if tool:IsA("Tool") then
-                    local name=string.lower(tool.Name)
-                    for _,term in ipairs(auraToolNames) do
-                        if name==term or (term~="bat" and name:find(term,1,true)) then return tool end
-                    end
-                end
-            end
-        end
-        local function hostileNPC(model)
-            if Players:GetPlayerFromCharacter(model) then return false end
-            local name=string.lower(model.Name)
-            local role=tostring(model:GetAttribute("Role") or model:GetAttribute("NPCType") or ""):lower()
-            for _,term in ipairs({"guard","police","security","cop","wache","polizei"}) do
-                if name:find(term,1,true) or role:find(term,1,true) then return true end
-            end
-            return model:GetAttribute("Hostile")==true or model:GetAttribute("IsEnemy")==true
-        end
-        local function nearestHostile(c,r)
-            local params=OverlapParams.new()
-            params.FilterType=Enum.RaycastFilterType.Exclude
-            params.FilterDescendantsInstances={c}
-            local nearest,dist=nil,auraRange
-            local seen={}
-            local ray=RaycastParams.new()
-            ray.FilterType=Enum.RaycastFilterType.Exclude
-            ray.FilterDescendantsInstances={c}
-            for _,part in ipairs(WS:GetPartBoundsInRadius(r.Position,auraRange,params)) do
-                local model=part:FindFirstAncestorOfClass("Model")
-                while model and not model:FindFirstChildOfClass("Humanoid") do
-                    model=model:FindFirstAncestorOfClass("Model")
-                end
-                if model and not seen[model] then
-                    seen[model]=true
-                    local h=model:FindFirstChildOfClass("Humanoid")
-                    local root=model:FindFirstChild("HumanoidRootPart")
-                    if h and h.Health>0 and root and root:IsA("BasePart") and hostileNPC(model) then
-                        local offset=root.Position-r.Position
-                        local d=offset.Magnitude
-                        if d<dist then
-                            local hit=WS:Raycast(r.Position,offset,ray)
-                            if not hit or hit.Instance:IsDescendantOf(model) then nearest=root; dist=d end
-                        end
-                    end
-                end
-            end
-            return nearest
-        end
-        local function setAura(v)
-            auraEnabled=v
-            auraEpoch=auraEpoch+1
-            auraBtn.Text=v and "KILLAURA: AN" or "KILLAURA: AUS"
-            auraBtn.TextColor3=v and C.green or C.white
-            warning.Text=v and "Aura aktiv | Nahkampfwaffe ausrüsten." or normalWarning
-        end
-        auraBtn=ctx.button(panel,"KILLAURA: AUS",0,0,146,34,function()
-            setAura(not auraEnabled)
-        end,pageConnections,C.card)
-        auraBtn.TextSize=12
-        local auraWorker=task.spawn(function()
-            while alive and not dead do
-                if auraEnabled then
-                    local epoch=auraEpoch
-                    local ok,err=pcall(function()
-                        local c=player.Character
-                        local h=c and c:FindFirstChildOfClass("Humanoid")
-                        local r=c and c:FindFirstChild("HumanoidRootPart")
-                        if not h or h.Health<=0 or not r then
-                            warning.Text="Aura aktiv | warte auf Charakter."
-                            return
-                        end
-                        local tool=equippedMelee(c)
-                        if not tool then warning.Text="Aura aktiv | Nahkampfwaffe ausrüsten."; return end
-                        local target=nearestHostile(c,r)
-                        if not auraEnabled or epoch~=auraEpoch then return end
-                        -- Face a nearby recognised NPC using character yaw only; leave camera unchanged.
-                        if target and not h.SeatPart then
-                            local flat=Vector3.new(target.Position.X,r.Position.Y,target.Position.Z)
-                            if (flat-r.Position).Magnitude>0.1 then r.CFrame=CFrame.lookAt(r.Position,flat) end
-                        end
-                        if tool.Enabled then tool:Activate() end
-                        warning.Text=target and "Aura aktiv | NPC in Reichweite | Angriff" or "Aura aktiv | Dauerschlag"
-                    end)
-                    if not ok then
-                        setAura(false)
-                        warning.Text="Aura-Fehler | Log prüfen."
-                        warn("[Inxv] Criminal aura: "..tostring(err))
-                    end
-                end
-                task.wait(auraInterval)
-            end
-        end)
         local status=label(panel,"Wähle einen Hub aus.",12,0,270,28,11,C.cyan)
         status.TextWrapped=true
         local cards={}
@@ -2554,7 +2454,6 @@ local criminal={
                 status.Text="Falsches Spiel."; return
             end
             local entry=entries[selected]
-            if auraEnabled then setAura(false) end
             busy=true; refresh()
             task.spawn(function()
                 local ok,fn=pcall(function()
@@ -2585,9 +2484,8 @@ local criminal={
         end,pageConnections,C.card)
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
-            rect(heading,12,4,w-166,24)
-            rect(auraBtn,w-150,2,138,26)
-            rect(warning,12,30,w-24,wide and 22 or 28)
+            rect(heading,12,4,w-24,22)
+            rect(warning,12,26,w-24,wide and 24 or 32)
             local cw=wide and (w-34)/2 or w-24
             local ch=wide and 110 or 130
             for i,q in ipairs(cards) do
@@ -2604,32 +2502,106 @@ local criminal={
             rect(back,w-12-backW,h-37,backW,34)
         end
         fit()
-        return function()
-            alive=false; auraEnabled=false; auraEpoch=auraEpoch+1
-            pcall(task.cancel,auraWorker)
-        end
+        return function() alive=false end
     end
 }
 table.insert(modules,criminal)
 local upgradeKill={
-    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="Herca studio / Keyless ausstehend",icon="K",
+    id="upgrade-per-kill",title="+1 UPGRADE PER KILL",description="Eigene KillAura / Dauerschlag",icon="K",
     places={[111681148421900]=true},universe=10776896401,
     build=function(ctx)
         local panel=section(ctx.body)
-        local heading=label(panel,"SCRIPTS / HERCA STUDIO",12,8,270,24,14,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Noch kein passendes Keyless-Script gefunden. Die älteren gleichnamigen Spiele haben andere IDs. Kein ungeprüfter Loader hinterlegt.",12,42,270,100,14,C.white)
+        local alive=true
+        local enabled=false
+        local radius=10
+        local interval=0.25
+        local attackCount=0
+        local heading=label(panel,"INXV / KILLAURA",12,8,270,24,14,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Dauerschlag mit ausgerüsteter Waffe. Kamera bleibt unverändert.",12,42,270,45,13,C.white)
         note.TextWrapped=true
-        local info=label(panel,"Place: 111681148421900",12,0,270,20,11,C.muted)
+        local status=label(panel,"KillAura aus",12,0,270,35,12,C.muted)
+        status.TextWrapped=true
+        local count=label(panel,"Aktivierungen: 0",12,0,270,22,11,C.muted)
+        local auraBtn
+        local function setAura(v)
+            enabled=v
+            if v then attackCount=0; count.Text="Aktivierungen: 0" end
+            auraBtn.Text=v and "KILLAURA: AN" or "KILLAURA: AUS"
+            auraBtn.TextColor3=v and C.green or C.white
+            status.Text=v and "Warte auf ausgerüstete Waffe ..." or "KillAura aus"
+        end
+        local function nearest(c,r)
+            local target,dist=nil,radius
+            local params=RaycastParams.new()
+            params.FilterType=Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances={c}
+            local function consider(model)
+                if not model or model==c or model:FindFirstChildOfClass("ForceField") then return end
+                local h=model:FindFirstChildOfClass("Humanoid")
+                local root=model:FindFirstChild("HumanoidRootPart")
+                if not h or h.Health<=0 or not root or not root:IsA("BasePart") then return end
+                local offset=root.Position-r.Position
+                local d=offset.Magnitude
+                if d>=dist or d<0.05 then return end
+                local hit=WS:Raycast(r.Position,offset,params)
+                if hit and not hit.Instance:IsDescendantOf(model) then return end
+                target=root; dist=d
+            end
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p~=player then consider(p.Character) end
+            end
+            return target
+        end
+        auraBtn=ctx.button(panel,"KILLAURA: AUS",12,0,270,46,function()
+            setAura(not enabled)
+        end,pageConnections,C.card)
         local back=ctx.button(panel,"Bibliothek",12,0,270,44,function() renderHub() end,pageConnections,C.card)
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h)
-            rect(heading,12,8,w-24,24)
-            rect(note,12,40,w-24,math.max(60,h-125))
-            rect(info,12,h-76,w-24,20)
-            rect(back,12,h-50,w-24,44)
+            rect(heading,12,4,w-24,24)
+            rect(note,12,30,w-24,36)
+            rect(auraBtn,12,70,w-24,44)
+            rect(status,12,117,w-24,30)
+            rect(count,12,148,w-24,20)
+            rect(back,12,h-46,w-24,40)
         end
         fit()
-        return function() end
+        local worker=task.spawn(function()
+            while alive and not dead do
+                if enabled then
+                    local ok,err=pcall(function()
+                        local c=player.Character
+                        local h=c and c:FindFirstChildOfClass("Humanoid")
+                        local r=c and c:FindFirstChild("HumanoidRootPart")
+                        if not h or h.Health<=0 or not r then status.Text="Warte auf Charakter ..."; return end
+                        local tool=c:FindFirstChildOfClass("Tool")
+                        if not tool then status.Text="Waffe ausrüsten | kein Tool erkannt"; return end
+                        local target=nearest(c,r)
+                        if target and not h.SeatPart then
+                            local point=Vector3.new(target.Position.X,r.Position.Y,target.Position.Z)
+                            if (point-r.Position).Magnitude>0.1 then r.CFrame=CFrame.lookAt(r.Position,point) end
+                        end
+                        if enabled and alive and not dead and tool.Parent==c and tool.Enabled then
+                            tool:Activate()
+                            tool:Deactivate()
+                            attackCount=attackCount+1
+                            count.Text="Aktivierungen: "..attackCount
+                        end
+                        status.Text=target and "Gegner in Reichweite | Angriff angefordert" or "Dauerschlag | kein Spieler in Reichweite"
+                    end)
+                    if not ok then
+                        setAura(false)
+                        status.Text="Aura-Fehler | Log prüfen"
+                        warn("[Inxv] Upgrade per Kill: "..tostring(err))
+                    end
+                end
+                task.wait(interval)
+            end
+        end)
+        return function()
+            alive=false; enabled=false
+            pcall(task.cancel,worker)
+        end
     end
 }
 table.insert(modules,upgradeKill)
@@ -3170,13 +3142,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 8 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 8 . 9 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 8 . 8 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 8 . 9 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
