@@ -1,4 +1,4 @@
--- Inxv Hub v13.6 Beta | Mobile-first module launcher
+-- Inxv Hub v13.7 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 3 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4455,7 +4455,7 @@ local universalClick={
             if alive and not dead then paint() end
         end
         local function allowed(o)
-            return o and o:IsA("RemoteEvent") and o.Name=="ClickEvent"
+            return o and o:IsA("RemoteEvent")
                 and o:IsDescendantOf(storage) and o:GetAttribute("InxvAllowServerClick")==true
         end
         local function scan()
@@ -4463,17 +4463,19 @@ local universalClick={
             remote=nil
             local matches,seen={},0
             for _,o in ipairs(storage:GetDescendants()) do
-                if o:IsA("RemoteEvent") and o.Name=="ClickEvent" then
+                if o:IsA("RemoteEvent") then
                     seen=seen+1
                     if allowed(o) then matches[#matches+1]=o end
                 end
             end
             if #matches==1 then
                 remote=matches[1]
-                message="Bereit: "..remote:GetFullName()
-            elseif #matches>1 then message="Mehrere freigegebene ClickEvents"
-            elseif seen>0 then message="ClickEvent ohne Entwicklerfreigabe"
-            else message="Kein passendes ClickEvent gefunden" end
+                message="Bereit: "..remote.Name
+                print("[INXV SERVERCLICK] Freigegeben: "..remote:GetFullName())
+            elseif #matches>1 then message="Mehrere freigegebene Events"
+            elseif seen>0 then message="Keine Entwicklerfreigabe ("..seen.." Events)"
+            else message="Keine RemoteEvents in ReplicatedStorage" end
+            print(string.format("[INXV SERVERCLICK] PlaceId: %s | RemoteEvents: %d | Freigegeben: %d",tostring(game.PlaceId),seen,#matches))
             print("[INXV SERVERCLICK] "..message)
             paint()
         end
@@ -4555,13 +4557,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 6 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 7 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 6 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 7 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
