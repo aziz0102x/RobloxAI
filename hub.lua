@@ -1,4 +1,4 @@
--- Inxv Hub v13.7 Beta | Mobile-first module launcher
+-- Inxv Hub v13.8 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 3 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 3 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4536,6 +4536,48 @@ local universalClick={
     end
 }
 table.insert(modules,universalClick)
+-- Snipe For Animals: manually selected, unreviewed external source.
+local snipeAnimals={
+    id="snipe-for-animals",title="Snipe For Animals",description="Moondiety / Keyless laut Anbieter",icon="S",
+    places={[134649509355224]=true},universe=10776692342,
+    build=function(ctx)
+        local panel=section(ctx.body)
+        local alive=true
+        local source="https://moondiety.com/loader"
+        local listing="https://scriptblox.com/script/Snipe-For-Animals-KEYLESS-Moondiety-or-AUTO-SNIPE-EVENTS-QUESTS-and-more-239733"
+        local heading=label(panel,"MOONDIETY",12,4,270,26,17,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Keyless laut Anbieter | Auto Snipe / Quests / Events",12,32,270,32,12,C.white)
+        note.TextWrapped=true
+        local warning=label(panel,"Fremdcode ungeprueft. Kein Passwort oder Cookie eingeben. Nur in erlaubten Spielumgebungen nutzen.",12,68,270,43,11,C.muted)
+        warning.TextWrapped=true
+        local status=label(panel,"Quelle vor Ausfuehrung pruefen.",12,115,270,24,12,C.cyan)
+        status.TextWrapped=true
+        local function copy(t)
+            if not alive or dead then return end
+            if type(setclipboard)~="function" then status.Text="Clipboard nicht verfuegbar"; print(t); return end
+            local ok=pcall(setclipboard,t)
+            status.Text=ok and "Kopiert" or "Kopieren fehlgeschlagen | Log"
+            if not ok then print(t) end
+        end
+        local copySource=ctx.button(panel,"Script-Link kopieren",12,0,270,36,function() copy(source) end,pageConnections,C.card,C.cyan)
+        local copyListing=ctx.button(panel,"Anbieterseite",12,0,130,34,function() copy(listing) end,pageConnections,C.card)
+        local back=ctx.button(panel,"Bibliothek",12,0,130,34,function() renderHub() end,pageConnections,C.card)
+        layoutPage=function(wide,w,h)
+            rect(panel,0,0,w,h)
+            rect(heading,12,4,w-24,26)
+            rect(note,12,32,w-24,32)
+            rect(warning,12,68,w-24,43)
+            rect(status,12,115,w-24,24)
+            rect(copySource,12,143,w-24,34)
+            local half=(w-32)/2
+            rect(copyListing,12,h-39,half,32)
+            rect(back,20+half,h-39,half,32)
+        end
+        fit()
+        return function() alive=false end
+    end
+}
+table.insert(modules,snipeAnimals)
 local function swap(which,build)
     transition=transition+1; local id=transition
     tw(body,0.16,{GroupTransparency=1})
@@ -4555,15 +4597,15 @@ end
 openModule=function(m)
     if not supported(m) then return end
     swap("module",function()
-        local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill"}
-        local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 7 BETA   /   "..(tags[m.id] or "GAME")
+        local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
+        local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 3 . 8 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 7 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 3 . 8 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
