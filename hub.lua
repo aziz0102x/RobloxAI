@@ -1,4 +1,4 @@
--- Inxv Hub v14.2 Beta | Mobile-first module launcher
+-- Inxv Hub v14.3 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 4 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 4 . 3 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4570,7 +4570,7 @@ local clickball={
         local RS=game:GetService("RunService")
         local place=game.PlaceId
         local heading=label(panel,"CLICKBALL / AUTO X2",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Nur eindeutig kostenlose x2-Boni | Keine Robux",12,30,270,26,12,C.muted)
+        local note=label(panel,"2x Herz / Gratis x2 | Keine Robux",12,30,270,26,12,C.muted)
         local status=label(panel,"Aus | Nur in erlaubten Spielen aktivieren",12,68,270,30,12,C.cyan)
         status.TextWrapped=true
         local count=label(panel,"Tippversuche: 0",12,104,270,23,12,C.white)
@@ -4606,15 +4606,28 @@ local clickball={
             end
             return true
         end
+        local function hasHeart(v)
+            local raw=string.lower(tostring(v or "")):gsub("<[^>]*>","")
+            return raw:find("❤️",1,true)~=nil or raw:find("❤",1,true)~=nil
+                or raw:find("♥",1,true)~=nil or raw:find("heart",1,true)~=nil
+                or raw:find("herz",1,true)~=nil
+        end
         local function inspect(btn)
             if not visible(btn) then return false,false,"Nicht sichtbar" end
             if not btn.Interactable or not btn.Active then return false,false,"Nicht interaktiv" end
-            local x2,free,paid=false,false,false
+            local x2,free,paid,heart=false,false,false,false
             local function read(o)
                 if not visible(o) then return end
                 local n=string.lower(o.Name)
                 local text=""
-                if o:IsA("TextLabel") or o:IsA("TextButton") then text=normalize(o.Text) end
+                if o:IsA("TextLabel") or o:IsA("TextButton") then
+                    if hasHeart(o.Text) then heart=true end
+                    text=normalize(o.Text):gsub("heart",""):gsub("herz","")
+                end
+                if hasHeart(o.Name) then heart=true end
+                for _,key in ipairs({"BonusType","RewardType","Currency","IconName"}) do
+                    if hasHeart(o:GetAttribute(key)) then heart=true end
+                end
                 if text=="2x" or text=="x2" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" or text=="2xgratis" or text=="x2gratis" then x2=true end
                 local mult=tonumber(o:GetAttribute("Multiplier"))
                 if mult==2 then x2=true elseif mult and mult~=2 then paid=true end
@@ -4646,8 +4659,12 @@ local clickball={
                     for _,o in ipairs(parent:GetDescendants()) do if o:IsA("GuiObject") then read(o) end end
                 end
             end
-            local reason=paid and "Preismerkmal" or (not free and "Gratisnachweis fehlt" or "Gratis")
-            return x2 and free and not paid,x2,reason
+            -- User-confirmed Clickball rule: the x2 heart bonus is free.
+            -- Explicit paid markers always override the heart rule.
+            local heartBonus=x2 and heart
+            local eligible=free or heartBonus
+            local reason=paid and "Preismerkmal" or (heartBonus and "2x Herz" or (free and "Gratis" or "Gratisnachweis fehlt"))
+            return x2 and eligible and not paid,x2,reason
         end
         local function topButton(p,btn)
             local ok,objs=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
@@ -4789,13 +4806,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 2 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 3 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 2 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 3 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
