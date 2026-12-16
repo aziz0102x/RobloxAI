@@ -1,4 +1,4 @@
--- Inxv Hub v15.1 Beta | Mobile-first module launcher
+-- Inxv Hub v15.2 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -123,7 +123,7 @@ corner(logo,10); stroke(logo,C.muted,1)
 local logoText=label(logo,"X",0,0,30,30,17,C.white,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv",52,6,250,20,16,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 5 . 1 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 5 . 2 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,50),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4590,21 +4590,26 @@ local snipeAnimals={
 table.insert(modules,snipeAnimals)
 -- Clickball: opt-in free multiplier UI assistant, ordinary visible UI only.
 local clickball={
-    id="clickball",title="Clickball",description="X2 Hinweis / Eingabe pausiert",icon="2",demo=true,
+    id="clickball",title="Clickball",description="Auto X2 / Keine Robux",icon="2",demo=true,
     build=function(ctx)
         local panel=section(ctx.body)
         local alive,enabled=false,false
         alive=true
         local candidates,attempted,labels={},{},{}
         local reported={}
-        local foundCount=0
+        local foundCount,hits=0,0
+        local input=nil
+        local pending=nil
+        local feedbackUntil=0
+        local touches={}
+        local lastTouch=-math.huge
         local RS=game:GetService("RunService")
         local place=game.PlaceId
-        local heading=label(panel,"CLICKBALL / X2 HINWEIS",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Nur Anzeige | Keine simulierte Eingabe",12,30,270,26,12,C.muted)
-        local status=label(panel,"Auto-Klick pausiert | Spielsteuerung frei",12,68,270,30,12,C.cyan)
+        local heading=label(panel,"CLICKBALL / AUTO X2",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Gratis x2 Herz | Keine Robux",12,30,270,26,12,C.muted)
+        local status=label(panel,"Aus | Spielsteuerung frei",12,68,270,30,12,C.cyan)
         status.TextWrapped=true
-        local count=label(panel,"Erkannt: 0",12,104,270,23,12,C.white)
+        local count=label(panel,"Versuche: 0 | Aktiviert: 0",12,104,270,23,12,C.white)
         local icon=make("TextButton",safe,{Name="ClickballStatus",AnchorPoint=Vector2.new(1,0.5),
             Position=UDim2.new(1,-14,0.38,0),Size=UDim2.fromOffset(48,48),BackgroundColor3=C.card,
             TextColor3=C.cyan,Text="X2",TextSize=13,Font=Enum.Font.GothamBold,AutoButtonColor=false,
@@ -4616,9 +4621,9 @@ local clickball={
         corner(hint,7)
         local toggle
         local function paint(msg)
-            if toggle then toggle.Text=enabled and "X2 HINWEIS: AN" or "X2 HINWEIS: AUS" end
+            if toggle then toggle.Text=enabled and "AUTO X2: AN" or "AUTO X2: AUS" end
             if msg then status.Text=msg end
-            count.Text="Erkannt: "..foundCount
+            count.Text=string.format("Versuche: %d | Aktiviert: %d",foundCount,hits)
             icon.Visible=alive and minimized
             icon.Text=enabled and "X2 AN" or "X2 AUS"
             icon.TextColor3=enabled and C.green or C.cyan
@@ -4746,10 +4751,68 @@ local clickball={
                 if alive and marker.Parent and markerEpoch==epoch then marker.Visible=false end
             end)
         end
+        local function finish()
+            local rec=pending
+            if not rec then return end
+            pending=nil
+            if rec.down then
+                -- Release the simulated button, never leave it held.
+                pcall(function() input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,false,0) end)
+                rec.down=false
+            end
+            if rec.connection then rec.connection:Disconnect() end
+        end
         local function stop(msg)
             enabled=false
+            finish()
             markerEpoch=markerEpoch+1; marker.Visible=false
-            paint(msg or "X2 Hinweis aus")
+            paint(msg or "Auto X2 aus")
+        end
+        local function canTap(btn,p)
+            return alive and enabled and minimized and clearMenu() and not next(touches)
+                and os.clock()-lastTouch>=0.15 and inspect(btn) and topButton(p,btn)
+        end
+        local function tapBonus(btn)
+            if pending or not input then return end
+            local point=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+            if not canTap(btn,point) then return end
+            local inset=GS:GetGuiInset()
+            local rec={point=point,screen=point+inset,down=false,hit=false}
+            pending=rec
+            attempted[btn]=true
+            markerEpoch=markerEpoch+1; marker.Visible=false
+            rec.connection=btn.Activated:Connect(function()
+                if pending==rec then rec.hit=true end
+            end)
+            task.spawn(function()
+                local ok,err=pcall(function()
+                    input:SendMousePosition(rec.screen)
+                    RS.RenderStepped:Wait()
+                    if pending~=rec then return end
+                    local center=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                    if not canTap(btn,rec.point) or (center-rec.point).Magnitude>math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20 then
+                        attempted[btn]=nil; finish(); return
+                    end
+                    rec.down=true
+                    input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,true,0)
+                    foundCount=foundCount+1
+                    -- Paired press/release at the same position; no held touch or modal GUI.
+                    input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,false,0)
+                    rec.down=false
+                end)
+                if pending~=rec then return end
+                if not ok then
+                    warn("[INXV CLICKBALL] Eingabe: "..tostring(err))
+                    stop("Eingabe nicht verfuegbar"); return
+                end
+                task.wait(0.30)
+                if pending~=rec then return end
+                if rec.hit then hits=hits+1 end
+                feedbackUntil=os.clock()+1.5
+                paint(rec.hit and "X2 aktiviert" or "Klick ohne Aktivierung")
+                showTap(rec.point,rec.hit and "hit" or "miss")
+                finish()
+            end)
         end
         local function add(o)
             if o:IsDescendantOf(gui) then return end
@@ -4762,14 +4825,23 @@ local clickball={
         for _,o in ipairs(pg:GetDescendants()) do add(o) end
         bind(pg.DescendantAdded,add,pageConnections)
         bind(pg.DescendantRemoving,function(o) candidates[o]=nil; attempted[o]=nil; labels[o]=nil; reported[o]=nil end,pageConnections)
+        bind(UIS.InputBegan,function(i)
+            if i.UserInputType==Enum.UserInputType.Touch then touches[i]=true; lastTouch=os.clock() end
+        end,pageConnections)
+        bind(UIS.InputEnded,function(i)
+            if i.UserInputType==Enum.UserInputType.Touch then touches[i]=nil; lastTouch=os.clock() end
+        end,pageConnections)
         local function switch()
             if enabled then stop(); return end
+            local ok,v=pcall(function() return UIS:CreateVirtualInput() end)
+            if not ok or not v then paint("Virtuelle Eingabe nicht verfuegbar"); return end
+            input=v
             enabled=true; table.clear(attempted)
-            paint("Hinweis aktiv | Auto-Klick pausiert")
+            paint("Warte auf kostenloses x2")
             if not minimized then toggleMin() end
             paint()
         end
-        toggle=ctx.button(panel,"X2 HINWEIS: AUS",12,0,270,36,switch,pageConnections,C.card,C.cyan)
+        toggle=ctx.button(panel,"AUTO X2: AUS",12,0,270,36,switch,pageConnections,C.card,C.cyan)
         bind(icon.Activated,switch,pageConnections)
         print("[INXV CLICKBALL] Modul geoeffnet | PlaceId "..tostring(place))
         local back=ctx.button(panel,"Bibliothek",12,0,270,32,function() renderHub() end,pageConnections,C.card)
@@ -4779,6 +4851,7 @@ local clickball={
             if icon.Visible~=minimized then paint() end
             if not enabled or not minimized or game.PlaceId~=place then return end
             if not clearMenu() then marker.Visible=false; paint("Pause: Konsole / Menue offen"); return end
+            if pending or next(touches) or os.clock()-lastTouch<0.15 then return end
             local now=os.clock()
             if now<nextScan then return end
             nextScan=now+0.15
@@ -4800,17 +4873,20 @@ local clickball={
                     local eligible,possible,reason=inspect(btn)
                     if possible and not eligible then uncertain=uncertain+1 end
                     if eligible and not attempted[btn] then
-                        attempted[btn]=true; foundCount=foundCount+1
-                        paint("Kostenloses x2 erkannt | Manuell tippen")
-                        return
+                        local point=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                        if btn.AbsoluteSize.X>1 and btn.AbsoluteSize.Y>1 and canTap(btn,point) then
+                            tapBonus(btn)
+                            return
+                        end
                     elseif not eligible then attempted[btn]=nil end
                 end
             end
+            if now<feedbackUntil then return end
             if uncertain>0 then paint("x2 erkannt | Gratisnachweis fehlt / Preis")
             elseif seen>0 then paint("x2 Text erkannt | Button pruefen")
             else paint("Warte auf x2 | Kein passender Text") end
         end,pageConnections)
-        bind(UIS.WindowFocusReleased,function() if enabled then stop("Fokus verloren") end end,pageConnections)
+        bind(UIS.WindowFocusReleased,function() table.clear(touches); if enabled then stop("Fokus verloren") end end,pageConnections)
         layoutPage=function(wide,w,h)
             rect(panel,0,0,w,h); rect(heading,12,4,w-24,24); rect(note,12,30,w-24,26)
             rect(status,12,68,w-24,30); rect(count,12,104,w-24,23)
@@ -4818,7 +4894,8 @@ local clickball={
         end
         fit()
         return function()
-            alive=false; enabled=false
+            alive=false; enabled=false; finish()
+            table.clear(touches)
             table.clear(candidates); table.clear(attempted); table.clear(labels); table.clear(reported)
             if icon.Parent then icon:Destroy() end
             if marker.Parent then marker:Destroy() end
@@ -4847,13 +4924,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 1 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 2 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv"; subtitle.Text="V 1 5 . 1 BETA   /   LIBRARY"
+        title.Text="Inxv"; subtitle.Text="V 1 5 . 2 BETA   /   LIBRARY"
         local heading=label(body,"Bibliothek",4,0,200,30,23,C.white,Enum.Font.GothamBold)
         local hint=label(body,"",5,30,200,17,11,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,
