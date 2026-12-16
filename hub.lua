@@ -1,4 +1,4 @@
--- Inxv Hub v14.1 Beta | Mobile-first module launcher
+-- Inxv Hub v14.2 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 4 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 4 . 2 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4563,7 +4563,8 @@ local clickball={
         local panel=section(ctx.body)
         local alive,enabled=false,false
         alive=true
-        local candidates,attempted={},{}
+        local candidates,attempted,labels={},{},{}
+        local reported={}
         local taps=0
         local driver=nil
         local RS=game:GetService("RunService")
@@ -4573,11 +4574,24 @@ local clickball={
         local status=label(panel,"Aus | Nur in erlaubten Spielen aktivieren",12,68,270,30,12,C.cyan)
         status.TextWrapped=true
         local count=label(panel,"Tippversuche: 0",12,104,270,23,12,C.white)
+        local icon=make("TextButton",safe,{Name="ClickballStatus",AnchorPoint=Vector2.new(1,0.5),
+            Position=UDim2.new(1,-14,0.38,0),Size=UDim2.fromOffset(48,48),BackgroundColor3=C.card,
+            TextColor3=C.cyan,Text="X2",TextSize=13,Font=Enum.Font.GothamBold,AutoButtonColor=false,
+            BorderSizePixel=0,Visible=false,ZIndex=30})
+        corner(icon,24); stroke(icon,C.cyan,1.5)
+        local hint=make("TextLabel",icon,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,1,3),
+            Size=UDim2.fromOffset(155,30),BackgroundColor3=C.bg,BackgroundTransparency=0.1,
+            TextColor3=C.white,TextSize=10,TextWrapped=true,Text="",ZIndex=31})
+        corner(hint,7)
         local toggle
         local function paint(msg)
             if toggle then toggle.Text=enabled and "AUTO X2: AN" or "AUTO X2: AUS" end
             if msg then status.Text=msg end
             count.Text="Tippversuche: "..tostring(taps)
+            icon.Visible=alive and minimized
+            icon.Text=enabled and "X2 AN" or "X2 AUS"
+            icon.TextColor3=enabled and C.green or C.cyan
+            hint.Text=status.Text
         end
         local function normalize(v)
             return string.lower(tostring(v or "")):gsub("<[^>]*>",""):gsub("%s+",""):gsub("×","x"):gsub("❤️",""):gsub("❤",""):gsub("♥","")
@@ -4587,21 +4601,24 @@ local clickball={
             local p=o
             while p and p~=pg do
                 if p:IsA("GuiObject") and not p.Visible then return false end
-                if p:IsA("ScreenGui") and not p.Enabled then return false end
+                if (p:IsA("ScreenGui") or p:IsA("BillboardGui") or p:IsA("SurfaceGui")) and not p.Enabled then return false end
                 p=p.Parent
             end
             return true
         end
         local function inspect(btn)
-            if not visible(btn) or not btn.Interactable or not btn.Active then return false,false end
+            if not visible(btn) then return false,false,"Nicht sichtbar" end
+            if not btn.Interactable or not btn.Active then return false,false,"Nicht interaktiv" end
             local x2,free,paid=false,false,false
             local function read(o)
                 if not visible(o) then return end
                 local n=string.lower(o.Name)
                 local text=""
                 if o:IsA("TextLabel") or o:IsA("TextButton") then text=normalize(o.Text) end
-                if text=="2x" or text=="x2" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" then x2=true end
-                if text=="free" or text=="kostenlos" or text=="gratis" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" then free=true end
+                if text=="2x" or text=="x2" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" or text=="2xgratis" or text=="x2gratis" then x2=true end
+                local mult=tonumber(o:GetAttribute("Multiplier"))
+                if mult==2 then x2=true elseif mult and mult~=2 then paid=true end
+                if text=="free" or text=="kostenlos" or text=="gratis" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" or text=="2xgratis" or text=="x2gratis" then free=true end
                 if o:GetAttribute("IsFree")==true or o:GetAttribute("Free")==true then free=true end
                 for _,key in ipairs({"Price","Cost","RobuxPrice","RobuxCost","ProductId","GamePassId","DeveloperProductId"}) do
                     local v=tonumber(o:GetAttribute(key))
@@ -4629,7 +4646,8 @@ local clickball={
                     for _,o in ipairs(parent:GetDescendants()) do if o:IsA("GuiObject") then read(o) end end
                 end
             end
-            return x2 and free and not paid,x2 and not paid
+            local reason=paid and "Preismerkmal" or (not free and "Gratisnachweis fehlt" or "Gratis")
+            return x2 and free and not paid,x2,reason
         end
         local function topButton(p,btn)
             local ok,objs=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
@@ -4652,32 +4670,59 @@ local clickball={
             paint(msg or "Auto X2 aus")
         end
         local function add(o)
-            if o:IsA("GuiButton") and not o:IsDescendantOf(gui) then candidates[o]=true end
+            if o:IsDescendantOf(gui) then return end
+            if o:IsA("GuiButton") then candidates[o]=true end
+            if o:IsA("TextLabel") or o:IsA("TextButton") then labels[o]=true end
+        end
+        local function reportOnce(key,msg)
+            if reported[key]~=msg then reported[key]=msg; print("[INXV CLICKBALL] "..msg) end
         end
         for _,o in ipairs(pg:GetDescendants()) do add(o) end
         bind(pg.DescendantAdded,add,pageConnections)
-        bind(pg.DescendantRemoving,function(o) candidates[o]=nil; attempted[o]=nil end,pageConnections)
-        toggle=ctx.button(panel,"AUTO X2: AUS",12,0,270,36,function()
+        bind(pg.DescendantRemoving,function(o) candidates[o]=nil; attempted[o]=nil; labels[o]=nil; reported[o]=nil end,pageConnections)
+        local function switch()
             if enabled then stop(); return end
             local ok,v=pcall(function() return game:GetService("VirtualInputManager") end)
             if not ok or not v then stop("Touch-API nicht verfuegbar"); return end
             driver=v
             enabled=true; paint("Suche kostenlose x2-Boni ...")
+            print("[INXV CLICKBALL] AN | PlaceId "..tostring(place))
             if not minimized then toggleMin() end
-        end,pageConnections,C.card,C.cyan)
+            paint()
+        end
+        toggle=ctx.button(panel,"AUTO X2: AUS",12,0,270,36,switch,pageConnections,C.card,C.cyan)
+        bind(icon.Activated,switch,pageConnections)
+        print("[INXV CLICKBALL] Modul geoeffnet | PlaceId "..tostring(place))
         local back=ctx.button(panel,"Bibliothek",12,0,270,32,function() renderHub() end,pageConnections,C.card)
         local nextScan=0
         bind(RS.Heartbeat,function()
-            if not alive or dead or not enabled or not minimized or not clearMenu() or game.PlaceId~=place then return end
+            if not alive or dead then return end
+            if icon.Visible~=minimized then paint() end
+            if not enabled or not minimized or game.PlaceId~=place then return end
+            if not clearMenu() then paint("Pause: Konsole / Menue offen"); return end
             local now=os.clock()
             if now<nextScan then return end
             nextScan=now+0.15
-            local uncertain=0
+            local uncertain,seen=0,0
+            for obj in pairs(labels) do
+                if visible(obj) then
+                    local t=normalize(obj.Text)
+                    if t=="2x" or t=="x2" or t=="2xfree" or t=="x2free" or t=="2xkostenlos" or t=="x2kostenlos" or t=="2xgratis" or t=="x2gratis" then
+                        seen=seen+1
+                        local p=obj
+                        while p and p~=pg and not p:IsA("GuiButton") do p=p.Parent end
+                        reportOnce(obj,"X2 Text: "..obj:GetFullName().." | Button: "..(p and p:IsA("GuiButton") and p:GetFullName() or "keiner"))
+                    else reported[obj]=nil end
+                else reported[obj]=nil end
+            end
             for btn in pairs(candidates) do
                 if not visible(btn) then attempted[btn]=nil
                 elseif not attempted[btn] then
-                    local safe,possible=inspect(btn)
-                    if possible and not safe then uncertain=uncertain+1 end
+                    local safe,possible,reason=inspect(btn)
+                    if possible then
+                        reportOnce(btn,"X2 Button: "..btn:GetFullName().." | "..reason)
+                        if not safe then uncertain=uncertain+1 end
+                    elseif not labels[btn] then reported[btn]=nil end
                     if safe then
                         local p=btn.AbsolutePosition+btn.AbsoluteSize*0.5
                         if btn.AbsoluteSize.X>1 and btn.AbsoluteSize.Y>1 and topButton(p,btn) then
@@ -4704,8 +4749,9 @@ local clickball={
                     if not safe then attempted[btn]=nil end
                 end
             end
-            if uncertain>0 then paint("x2 sichtbar | Kostenlosigkeit unbestaetigt")
-            else paint("Warte auf eindeutig kostenloses x2") end
+            if uncertain>0 then paint("x2 erkannt | Gratisnachweis fehlt / Preis")
+            elseif seen>0 then paint("x2 Text erkannt | Button pruefen")
+            else paint("Warte auf x2 | Kein passender Text") end
         end,pageConnections)
         bind(UIS.WindowFocusReleased,function() if enabled then stop("Fokus verloren") end end,pageConnections)
         layoutPage=function(wide,w,h)
@@ -4714,7 +4760,11 @@ local clickball={
             rect(toggle,12,138,w-24,36); rect(back,12,h-39,w-24,32)
         end
         fit()
-        return function() alive=false; enabled=false; table.clear(candidates); table.clear(attempted) end
+        return function()
+            alive=false; enabled=false
+            table.clear(candidates); table.clear(attempted); table.clear(labels); table.clear(reported)
+            if icon.Parent then icon:Destroy() end
+        end
     end
 }
 table.insert(modules,clickball)
@@ -4739,13 +4789,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 1 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 2 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 1 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 2 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
