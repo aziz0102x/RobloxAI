@@ -1,4 +1,4 @@
--- Inxv Hub v14.6 Beta | Mobile-first module launcher
+-- Inxv Hub v14.7 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 4 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 4 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4718,11 +4718,23 @@ local clickball={
                 if alive and marker.Parent and markerEpoch==epoch then marker.Visible=false end
             end)
         end
-        local function sendInput(rec,down)
+        local function inputPoint(btn,p)
+            local screen=btn:FindFirstAncestorWhichIsA("ScreenGui")
+            if screen and not screen.IgnoreGuiInset then
+                local inset=GS:GetGuiInset()
+                return p+inset
+            end
+            return p
+        end
+        local function sendInput(rec,down,cancel)
+            local p=rec.inputPoint or inputPoint(rec.button,rec.point)
             if rec.method=="mouse" then
-                virtualInput:SendMouseButton(rec.point,Enum.UserInputType.MouseButton1,down,0)
+                -- On cancel, release outside the viewport rather than on another offer.
+                if cancel and not down then p=Vector2.new(-1,-1) end
+                virtualInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,down,0)
             else
-                driver:SendTouchEvent(987662,down and Enum.UserInputState.Begin.Value or Enum.UserInputState.End.Value,rec.point.X,rec.point.Y)
+                local state=down and Enum.UserInputState.Begin or (cancel and Enum.UserInputState.Cancel or Enum.UserInputState.End)
+                driver:SendTouchEvent(987662,state.Value,p.X,p.Y)
             end
         end
         local function finishPending()
@@ -4730,7 +4742,7 @@ local clickball={
             if not rec then return end
             pending=nil
             if rec.down then
-                pcall(sendInput,rec,false)
+                pcall(sendInput,rec,false,true)
                 rec.down=false
             end
             if rec.connection then rec.connection:Disconnect() end
@@ -4767,17 +4779,29 @@ local clickball={
             end)
             task.spawn(function()
                 local ok,err=pcall(function()
-                    if not enabled or not inspect(btn) or not topButton(point,btn) then
-                        finishPending(); return
+                    local p=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                    if not enabled or not clearMenu() or not inspect(btn) or not topButton(p,btn) then
+                        attempted[btn]=nil; finishPending(); return
                     end
+                    rec.point=p
+                    rec.inputPoint=inputPoint(btn,p)
+                    print(string.format("[INXV CLICKBALL] %s | GUI %.0f,%.0f | Input %.0f,%.0f",method,p.X,p.Y,rec.inputPoint.X,rec.inputPoint.Y))
                     rec.down=true
                     sendInput(rec,true)
                     taps=taps+1
-                    task.wait(0.075)
+                    RS.RenderStepped:Wait()
                     if pending~=rec then return end
+                    if not enabled or not clearMenu() or not inspect(btn) or not topButton(rec.point,btn) then
+                        finishPending()
+                        return
+                    end
+                    local center=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                    if (center-rec.point).Magnitude>math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.25 then
+                        finishPending(); return
+                    end
                     sendInput(rec,false)
                     rec.down=false
-                    showTap(point,rec.hit and "hit" or "tap")
+                    showTap(rec.point,rec.hit and "hit" or "tap")
                 end)
                 if pending~=rec then return end
                 if not ok then
@@ -4919,13 +4943,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 6 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 7 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 6 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 7 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
