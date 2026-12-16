@@ -1,4 +1,4 @@
--- Inxv Hub v14.7 Beta | Mobile-first module launcher
+-- Inxv Hub v14.8 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 4 . 7 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 4 . 8 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4570,6 +4570,10 @@ local clickball={
         local feedbackUntil=0
         local driver=nil
         local virtualInput=nil
+        local calibrated=nil
+        local testing=false
+        local testOverlay=nil
+        local testEpoch=0
         local RS=game:GetService("RunService")
         local place=game.PlaceId
         local heading=label(panel,"CLICKBALL / AUTO X2",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
@@ -4592,7 +4596,7 @@ local clickball={
             if msg then status.Text=msg end
             count.Text=string.format("Versuche: %d | Aktiviert: %d",taps,hits)
             icon.Visible=alive and minimized
-            icon.Text=enabled and "X2 AN" or "X2 AUS"
+            icon.Text=testing and "TEST" or (enabled and "X2 AN" or "X2 AUS")
             icon.TextColor3=enabled and C.green or C.cyan
             hint.Text=status.Text
         end
@@ -4719,12 +4723,9 @@ local clickball={
             end)
         end
         local function inputPoint(btn,p)
-            local screen=btn:FindFirstAncestorWhichIsA("ScreenGui")
-            if screen and not screen.IgnoreGuiInset then
-                local inset=GS:GetGuiInset()
-                return p+inset
-            end
-            return p
+            local inset=GS:GetGuiInset()
+            -- AbsolutePosition and hit-testing share the inset-relative coordinate space.
+            return p+(calibrated and calibrated.raw and Vector2.zero or inset)
         end
         local function sendInput(rec,down,cancel)
             local p=rec.inputPoint or inputPoint(rec.button,rec.point)
@@ -4734,7 +4735,7 @@ local clickball={
                 virtualInput:SendMouseButton(p,Enum.UserInputType.MouseButton1,down,0)
             else
                 local state=down and Enum.UserInputState.Begin or (cancel and Enum.UserInputState.Cancel or Enum.UserInputState.End)
-                driver:SendTouchEvent(987662,state.Value,p.X,p.Y)
+                driver:SendTouchEvent(1,state.Value,p.X,p.Y)
             end
         end
         local function finishPending()
@@ -4750,15 +4751,15 @@ local clickball={
             if rec.ended then rec.ended:Disconnect() end
         end
         local function stop(msg)
-            enabled=false
+            enabled=false; testing=false; testEpoch=testEpoch+1
+            if testOverlay then testOverlay:Destroy(); testOverlay=nil end
             finishPending()
             paint(msg or "Auto X2 aus")
         end
         local function tapBonus(btn,point)
             if pending or not enabled or not alive then return end
-            local attempt=attempted[btn] and attempted[btn].tries or 1
-            local method=(virtualInput and (attempt>1 or not driver)) and "mouse" or "touch"
-            if not driver and not virtualInput then stop("Keine Eingabe-API"); return end
+            if not calibrated then stop("Eingabe nicht kalibriert"); return end
+            local method=calibrated.method
             local rec={button=btn,point=point,down=false,hit=false,method=method,starts=0,ends=0}
             pending=rec
             markerEpoch=markerEpoch+1; marker.Visible=false
@@ -4811,7 +4812,7 @@ local clickball={
                 task.wait(0.35)
                 if pending~=rec then return end
                 local previous=attempted[btn]
-                local retry=previous and previous.tries<2 and not rec.hit and virtualInput~=nil and rec.method=="touch" and rec.starts==0 and inspect(btn) and visible(btn)
+                local retry=false
                 if not rec.hit then
                     feedbackUntil=os.clock()+2
                     paint("Tipp gesendet | Aktivierung fehlt")
@@ -4823,7 +4824,7 @@ local clickball={
             end)
         end
         local function add(o)
-            if o:IsDescendantOf(gui) then return end
+            if o:IsDescendantOf(gui) or (testOverlay and o:IsDescendantOf(testOverlay)) or o:FindFirstAncestor("InxvClickballInputTest") then return end
             if o:IsA("GuiButton") then candidates[o]=true end
             if o:IsA("TextLabel") or o:IsA("TextButton") then labels[o]=true end
         end
@@ -4834,17 +4835,63 @@ local clickball={
         bind(pg.DescendantAdded,add,pageConnections)
         bind(pg.DescendantRemoving,function(o) candidates[o]=nil; attempted[o]=nil; labels[o]=nil; reported[o]=nil end,pageConnections)
         local function switch()
-            if enabled then stop(); return end
+            if enabled or testing then stop(); return end
             local ok,v=pcall(function() return game:GetService("VirtualInputManager") end)
             driver=ok and v or nil
             local available,vi=pcall(function() return UIS:CreateVirtualInput() end)
             virtualInput=available and vi or nil
             if not driver and not virtualInput then stop("Keine Eingabe-API verfuegbar"); return end
             print("[INXV CLICKBALL] Touch: "..tostring(driver~=nil).." | VirtualInput: "..tostring(virtualInput~=nil))
-            enabled=true; paint("Suche kostenlose x2-Boni ...")
-            print("[INXV CLICKBALL] AN | PlaceId "..tostring(place))
             if not minimized then toggleMin() end
-            paint()
+            calibrated=nil; testing=true; testEpoch=testEpoch+1
+            local epoch=testEpoch
+            paint("Eingabe-Selbsttest ...")
+            local layer=make("ScreenGui",pg,{Name="InxvClickballInputTest",DisplayOrder=200,ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+            testOverlay=layer
+            local shield=make("TextButton",layer,{Size=UDim2.fromScale(1,1),BackgroundColor3=C.bg,BackgroundTransparency=0.15,
+                Text="",AutoButtonColor=false,Active=true,Modal=true,ZIndex=1})
+            local probe=make("TextButton",shield,{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+                Size=UDim2.fromOffset(150,90),BackgroundColor3=C.card,Text="EINGABETEST",TextColor3=C.white,
+                TextSize=15,Font=Enum.Font.GothamBold,Active=true,ZIndex=2})
+            corner(probe,14)
+            local probeNote=make("TextLabel",shield,{AnchorPoint=Vector2.new(0.5,0),Position=UDim2.fromScale(0.5,0.68),
+                Size=UDim2.fromOffset(270,45),BackgroundTransparency=1,Text="Bitte nicht tippen. Test laeuft automatisch.",
+                TextColor3=C.white,TextWrapped=true,TextSize=12,ZIndex=2})
+            task.spawn(function()
+                local function current() return alive and not dead and testing and testEpoch==epoch and layer.Parent~=nil end
+                local options={}
+                if driver then options[#options+1]={method="touch",raw=false}; options[#options+1]={method="touch",raw=true} end
+                if virtualInput then options[#options+1]={method="mouse",raw=false}; options[#options+1]={method="mouse",raw=true} end
+                RS.RenderStepped:Wait(); RS.RenderStepped:Wait()
+                for _,option in ipairs(options) do
+                    if not current() then return end
+                    local center=probe.AbsolutePosition+probe.AbsoluteSize*0.5
+                    local inset=GS:GetGuiInset()
+                    local point=center+(option.raw and Vector2.zero or inset)
+                    local hit=false
+                    local conn=probe.Activated:Connect(function(input)
+                        if input and ((option.method=="touch" and input.UserInputType==Enum.UserInputType.Touch)
+                            or (option.method=="mouse" and input.UserInputType==Enum.UserInputType.MouseButton1)) then hit=true end
+                    end)
+                    local rec={method=option.method,point=center,inputPoint=point}
+                    local ok,err=pcall(function()
+                        if option.method=="mouse" then virtualInput:SendMousePosition(point); RS.RenderStepped:Wait() end
+                        if not current() then return end
+                        sendInput(rec,true); task.wait(0.065); sendInput(rec,false)
+                    end)
+                    if not ok then pcall(sendInput,rec,false,true) end
+                    task.wait(0.2); conn:Disconnect()
+                    if not current() then return end
+                    print(string.format("[INXV CLICKBALL] Selbsttest %s / %s: %s",option.method,option.raw and "roh" or "inset",hit and "OK" or (ok and "kein Treffer" or tostring(err))))
+                    if hit and ok then calibrated=option; break end
+                end
+                if not current() then return end
+                testing=false; testOverlay=nil; layer:Destroy()
+                if not calibrated then stop("Eingabetest fehlgeschlagen"); return end
+                enabled=true
+                paint("Eingabe OK | Warte auf x2")
+                print("[INXV CLICKBALL] AN | PlaceId "..tostring(place).." | "..calibrated.method)
+            end)
         end
         toggle=ctx.button(panel,"AUTO X2: AUS",12,0,270,36,switch,pageConnections,C.card,C.cyan)
         bind(icon.Activated,switch,pageConnections)
@@ -4914,7 +4961,8 @@ local clickball={
         end
         fit()
         return function()
-            alive=false; enabled=false; finishPending()
+            alive=false; enabled=false; testing=false; testEpoch=testEpoch+1; finishPending()
+            if testOverlay then testOverlay:Destroy(); testOverlay=nil end
             table.clear(candidates); table.clear(attempted); table.clear(labels); table.clear(reported)
             if icon.Parent then icon:Destroy() end
             if marker.Parent then marker:Destroy() end
@@ -4943,13 +4991,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 7 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 8 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 7 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 8 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
