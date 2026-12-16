@@ -1,4 +1,4 @@
--- Inxv Hub v15.4 Beta | Mobile-first module launcher
+-- Inxv Hub v15.5 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -123,7 +123,7 @@ corner(logo,10); stroke(logo,C.muted,1)
 local logoText=label(logo,"X",0,0,30,30,17,C.white,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv",52,6,250,20,16,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 5 . 4 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 5 . 5 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,50),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4599,7 +4599,9 @@ local clickball={
         local reported={}
         local foundCount,hits=0,0
         local input=nil
+        local mobile=UIS.TouchEnabled
         local pending=nil
+        local syntheticTouchId=987662
         local feedbackUntil=0
         local touches={}
         local lastTouch=-math.huge
@@ -4719,46 +4721,21 @@ local clickball={
             local ok,v=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
             return not (ok and v)
         end
-        local marker=make("Frame",safe,{
-            Name="ClickballTapMarker",AnchorPoint=Vector2.new(0.5,0.5),
-            Size=UDim2.fromOffset(48,48),BackgroundTransparency=1,BorderSizePixel=0,
-            Active=false,Interactable=false,Visible=false,ZIndex=90
-        })
-        corner(marker,24)
-        local markerStroke=make("UIStroke",marker,{Color=C.cyan,Thickness=3,Transparency=0})
-        local dot=make("Frame",marker,{
-            AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
-            Size=UDim2.fromOffset(8,8),BackgroundColor3=C.cyan,BorderSizePixel=0,
-            Active=false,Interactable=false,ZIndex=91
-        })
-        corner(dot,8)
-        local markerText=make("TextLabel",marker,{
-            AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,1,6),
-            Size=UDim2.fromOffset(125,20),BackgroundTransparency=1,
-            TextColor3=C.cyan,TextStrokeTransparency=0.15,
-            TextSize=12,Font=Enum.Font.GothamBold,Text="TIPP",Active=false,Interactable=false,ZIndex=91
-        })
-        local markerEpoch=0
-        local function showTap(point,mode)
-            if not alive or not marker.Parent then return end
-            markerEpoch=markerEpoch+1
-            local epoch=markerEpoch
-            local tint=mode=="hit" and C.green or (mode=="miss" and C.red or C.cyan)
-            marker.Position=UDim2.fromOffset(point.X-safe.AbsolutePosition.X,point.Y-safe.AbsolutePosition.Y)
-            markerStroke.Color=tint; dot.BackgroundColor3=tint; markerText.TextColor3=tint
-            markerText.Text=mode=="hit" and "AKTIVIERT" or (mode=="miss" and "KEIN TREFFER" or "TIPP")
-            marker.Visible=true
-            task.delay(mode=="tap" and 0.6 or 0.85,function()
-                if alive and marker.Parent and markerEpoch==epoch then marker.Visible=false end
-            end)
+        local function send(rec,down,cancel)
+            if mobile then
+                local state=down and Enum.UserInputState.Begin or (cancel and Enum.UserInputState.Cancel or Enum.UserInputState.End)
+                input:SendTouchEvent(syntheticTouchId,state.Value,rec.screen.X,rec.screen.Y)
+            else
+                input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,down,0)
+            end
         end
         local function finish()
             local rec=pending
             if not rec then return end
             pending=nil
             if rec.down then
-                -- Release the simulated button, never leave it held.
-                pcall(function() input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,false,0) end)
+                -- Cancel/release any outstanding synthetic input before discarding the driver.
+                pcall(send,rec,false,true)
                 rec.down=false
             end
             if rec.connection then rec.connection:Disconnect() end
@@ -4766,7 +4743,7 @@ local clickball={
         local function stop(msg)
             enabled=false
             finish()
-            markerEpoch=markerEpoch+1; marker.Visible=false
+            input=nil
             paint(msg or "Auto X2 aus")
         end
         local function canTap(btn,p)
@@ -4781,12 +4758,35 @@ local clickball={
             local rec={point=point,screen=point+inset,down=false,hit=false}
             pending=rec
             attempted[btn]=true
-            markerEpoch=markerEpoch+1; marker.Visible=false
-            rec.connection=btn.Activated:Connect(function()
-                if pending==rec then rec.hit=true end
+            rec.connection=btn.Activated:Connect(function(event)
+                if pending==rec and event and event.UserInputType==(mobile and Enum.UserInputType.Touch or Enum.UserInputType.MouseButton1) then rec.hit=true end
             end)
             task.spawn(function()
                 local ok,err=pcall(function()
+                    if mobile then
+                        -- Never send mouse events on touch devices. Keep the existing GUI hit-test
+                        -- and paid-offer veto; use one paired touch at the revalidated center.
+                        local center=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                        if not canTap(btn,center) then attempted[btn]=nil; finish(); return end
+                        rec.point=center; rec.screen=center+GS:GetGuiInset()
+                        local camera=WS.CurrentCamera
+                        local bounds=camera and camera.ViewportSize
+                        if not bounds or rec.screen.X<0 or rec.screen.Y<0 or rec.screen.X>=bounds.X or rec.screen.Y>=bounds.Y then
+                            finish(); return
+                        end
+                        rec.down=true
+                        send(rec,true)
+                        foundCount=foundCount+1
+                        RS.RenderStepped:Wait()
+                        if pending~=rec then return end
+                        local newCenter=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                        if not enabled or not minimized or not clearMenu() or not inspect(btn) or not topButton(rec.point,btn)
+                            or (newCenter-rec.point).Magnitude>math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20 then
+                            finish(); return
+                        end
+                        send(rec,false); rec.down=false
+                        return
+                    end
                     input:SendMousePosition(rec.screen)
                     RS.RenderStepped:Wait()
                     if pending~=rec then return end
@@ -4812,15 +4812,14 @@ local clickball={
                     if not canTap(btn,actualGui) or (center-actualGui).Magnitude>math.min(4,math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20) then
                         feedbackUntil=os.clock()+1.5
                         paint("Zeiger versetzt | Kein Klick")
-                        showTap(actualGui,"miss")
                         print(string.format("[INXV CLICKBALL] Ziel %.0f,%.0f | Zeiger %.0f,%.0f | Abbruch",center.X,center.Y,actualGui.X,actualGui.Y))
                         finish(); return
                     end
                     rec.down=true
-                    input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,true,0)
+                    send(rec,true)
                     foundCount=foundCount+1
                     -- Paired press/release at the same position; no held touch or modal GUI.
-                    input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,false,0)
+                    send(rec,false)
                     rec.down=false
                 end)
                 if pending~=rec then return end
@@ -4833,8 +4832,9 @@ local clickball={
                 if rec.hit then hits=hits+1 end
                 feedbackUntil=os.clock()+1.5
                 paint(rec.hit and "X2 aktiviert" or "Klick ohne Aktivierung")
-                showTap(rec.point,rec.hit and "hit" or "miss")
+                print("[INXV CLICKBALL] "..(mobile and "Touch" or "Mouse").." | Activated: "..tostring(rec.hit))
                 finish()
+                if mobile and not rec.hit then stop("Touch nicht bestaetigt | Kein Maus-Fallback") end
             end)
         end
         local function add(o)
@@ -4856,8 +4856,11 @@ local clickball={
         end,pageConnections)
         local function switch()
             if enabled then stop(); return end
-            local ok,v=pcall(function() return UIS:CreateVirtualInput() end)
-            if not ok or not v then paint("Virtuelle Eingabe nicht verfuegbar"); return end
+            local ok,v=pcall(function()
+                if mobile then return game:GetService("VirtualInputManager") end
+                return UIS:CreateVirtualInput()
+            end)
+            if not ok or not v then paint(mobile and "Touch-Eingabe nicht verfuegbar" or "Virtuelle Eingabe nicht verfuegbar"); return end
             input=v
             enabled=true; table.clear(attempted)
             paint("Warte auf kostenloses x2")
@@ -4904,7 +4907,7 @@ local clickball={
                 if not ok then warn("[INXV CLICKBALL] Diagnose: "..tostring(err)); nextDiagnostic=os.clock()+10 end
             end
             if not enabled or not minimized or game.PlaceId~=place then return end
-            if not clearMenu() then marker.Visible=false; paint("Pause: Konsole / Menue offen"); return end
+            if not clearMenu() then finish(); paint("Pause: Konsole / Menue offen"); return end
             if pending or next(touches) or os.clock()-lastTouch<0.15 then return end
             local now=os.clock()
             if now<nextScan then return end
@@ -4948,11 +4951,10 @@ local clickball={
         end
         fit()
         return function()
-            alive=false; enabled=false; finish()
+            alive=false; enabled=false; finish(); input=nil
             table.clear(touches)
             table.clear(candidates); table.clear(attempted); table.clear(labels); table.clear(reported)
             if icon.Parent then icon:Destroy() end
-            if marker.Parent then marker:Destroy() end
         end
     end
 }
@@ -4978,13 +4980,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 4 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 5 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv"; subtitle.Text="V 1 5 . 4 BETA   /   LIBRARY"
+        title.Text="Inxv"; subtitle.Text="V 1 5 . 5 BETA   /   LIBRARY"
         local heading=label(body,"Bibliothek",4,0,200,30,23,C.white,Enum.Font.GothamBold)
         local hint=label(body,"",5,30,200,17,11,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,
