@@ -1,4 +1,4 @@
--- Inxv Hub v15.2 Beta | Mobile-first module launcher
+-- Inxv Hub v15.3 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -123,7 +123,7 @@ corner(logo,10); stroke(logo,C.muted,1)
 local logoText=label(logo,"X",0,0,30,30,17,C.white,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv",52,6,250,20,16,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 5 . 2 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 5 . 3 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,50),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4789,9 +4789,31 @@ local clickball={
                     input:SendMousePosition(rec.screen)
                     RS.RenderStepped:Wait()
                     if pending~=rec then return end
+                    local actual=UIS:GetMouseLocation()
+                    local desired=btn.AbsolutePosition+btn.AbsoluteSize*0.5+GS:GetGuiInset()
+                    local error=desired-actual
+                    if error.Magnitude>4 then
+                        -- Correct pointer movement only; never click an unverified location.
+                        rec.screen=rec.screen+error
+                        local camera=WS.CurrentCamera
+                        local bounds=camera and camera.ViewportSize
+                        if not bounds or rec.screen.X<0 or rec.screen.Y<0 or rec.screen.X>=bounds.X or rec.screen.Y>=bounds.Y then
+                            paint("Zeiger ausserhalb | Kein Klick"); finish(); return
+                        end
+                        input:SendMousePosition(rec.screen)
+                        RS.RenderStepped:Wait()
+                        if pending~=rec then return end
+                        actual=UIS:GetMouseLocation()
+                    end
                     local center=btn.AbsolutePosition+btn.AbsoluteSize*0.5
-                    if not canTap(btn,rec.point) or (center-rec.point).Magnitude>math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20 then
-                        attempted[btn]=nil; finish(); return
+                    local actualGui=actual-GS:GetGuiInset()
+                    rec.point=actualGui
+                    if not canTap(btn,actualGui) or (center-actualGui).Magnitude>math.min(4,math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20) then
+                        feedbackUntil=os.clock()+1.5
+                        paint("Zeiger versetzt | Kein Klick")
+                        showTap(actualGui,"miss")
+                        print(string.format("[INXV CLICKBALL] Ziel %.0f,%.0f | Zeiger %.0f,%.0f | Abbruch",center.X,center.Y,actualGui.X,actualGui.Y))
+                        finish(); return
                     end
                     rec.down=true
                     input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,true,0)
@@ -4924,13 +4946,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 2 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 3 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv"; subtitle.Text="V 1 5 . 2 BETA   /   LIBRARY"
+        title.Text="Inxv"; subtitle.Text="V 1 5 . 3 BETA   /   LIBRARY"
         local heading=label(body,"Bibliothek",4,0,200,30,23,C.white,Enum.Font.GothamBold)
         local hint=label(body,"",5,30,200,17,11,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,
