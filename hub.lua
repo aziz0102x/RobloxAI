@@ -1,4 +1,4 @@
--- Inxv Hub v15.5 Beta | Mobile-first module launcher
+-- Inxv Hub v15.6 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -123,7 +123,7 @@ corner(logo,10); stroke(logo,C.muted,1)
 local logoText=label(logo,"X",0,0,30,30,17,C.white,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv",52,6,250,20,16,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 5 . 5 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 5 . 6 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,50),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4834,7 +4834,11 @@ local clickball={
                 paint(rec.hit and "X2 aktiviert" or "Klick ohne Aktivierung")
                 print("[INXV CLICKBALL] "..(mobile and "Touch" or "Mouse").." | Activated: "..tostring(rec.hit))
                 finish()
-                if mobile and not rec.hit then stop("Touch nicht bestaetigt | Kein Maus-Fallback") end
+                -- A missing Activated signal is not a reason to disable the user's toggle.
+                -- Keep the existing per-bonus attempt guard and never fall back to mouse on mobile.
+                if mobile and not rec.hit then
+                    paint("Touch nicht bestaetigt | Auto X2 bleibt an")
+                end
             end)
         end
         local function add(o)
@@ -4980,13 +4984,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 5 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 6 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv"; subtitle.Text="V 1 5 . 5 BETA   /   LIBRARY"
+        title.Text="Inxv"; subtitle.Text="V 1 5 . 6 BETA   /   LIBRARY"
         local heading=label(body,"Bibliothek",4,0,200,30,23,C.white,Enum.Font.GothamBold)
         local hint=label(body,"",5,30,200,17,11,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,
