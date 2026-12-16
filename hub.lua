@@ -1,4 +1,4 @@
--- Inxv Hub v14.0 Beta | Mobile-first module launcher
+-- Inxv Hub v14.1 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 4 . 0 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 4 . 1 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4556,6 +4556,168 @@ local snipeAnimals={
     end
 }
 table.insert(modules,snipeAnimals)
+-- Clickball: opt-in free multiplier UI assistant, ordinary visible UI only.
+local clickball={
+    id="clickball",title="Clickball",description="Free x2 bonus / no purchases",icon="2",demo=true,
+    build=function(ctx)
+        local panel=section(ctx.body)
+        local alive,enabled=false,false
+        alive=true
+        local candidates,attempted={},{}
+        local taps=0
+        local driver=nil
+        local RS=game:GetService("RunService")
+        local place=game.PlaceId
+        local heading=label(panel,"CLICKBALL / AUTO X2",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Nur eindeutig kostenlose x2-Boni | Keine Robux",12,30,270,26,12,C.muted)
+        local status=label(panel,"Aus | Nur in erlaubten Spielen aktivieren",12,68,270,30,12,C.cyan)
+        status.TextWrapped=true
+        local count=label(panel,"Tippversuche: 0",12,104,270,23,12,C.white)
+        local toggle
+        local function paint(msg)
+            if toggle then toggle.Text=enabled and "AUTO X2: AN" or "AUTO X2: AUS" end
+            if msg then status.Text=msg end
+            count.Text="Tippversuche: "..tostring(taps)
+        end
+        local function normalize(v)
+            return string.lower(tostring(v or "")):gsub("<[^>]*>",""):gsub("%s+",""):gsub("×","x"):gsub("❤️",""):gsub("❤",""):gsub("♥","")
+        end
+        local function visible(o)
+            if not o or not o:IsDescendantOf(pg) or o:IsDescendantOf(gui) then return false end
+            local p=o
+            while p and p~=pg do
+                if p:IsA("GuiObject") and not p.Visible then return false end
+                if p:IsA("ScreenGui") and not p.Enabled then return false end
+                p=p.Parent
+            end
+            return true
+        end
+        local function inspect(btn)
+            if not visible(btn) or not btn.Interactable or not btn.Active then return false,false end
+            local x2,free,paid=false,false,false
+            local function read(o)
+                if not visible(o) then return end
+                local n=string.lower(o.Name)
+                local text=""
+                if o:IsA("TextLabel") or o:IsA("TextButton") then text=normalize(o.Text) end
+                if text=="2x" or text=="x2" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" then x2=true end
+                if text=="free" or text=="kostenlos" or text=="gratis" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" then free=true end
+                if o:GetAttribute("IsFree")==true or o:GetAttribute("Free")==true then free=true end
+                for _,key in ipairs({"Price","Cost","RobuxPrice","RobuxCost","ProductId","GamePassId","DeveloperProductId"}) do
+                    local v=tonumber(o:GetAttribute(key))
+                    if v and v>0 then paid=true end
+                    if v==0 and (key=="Price" or key=="Cost" or key=="RobuxPrice" or key=="RobuxCost") then free=true end
+                end
+                if text:find("robux",1,true) or text:find("",1,true) or text:find("",1,true)
+                    or text:find("r$",1,true) or n:find("robux",1,true) or n:find("purchase",1,true)
+                    or n:find("premium",1,true) or n:find("gamepass",1,true)
+                    or n:find("productid",1,true) or n:find("price",1,true)
+                    or text:match("^%d+$") then paid=true end
+                if o:GetAttribute("IsPaid")==true or o:GetAttribute("RequiresRobux")==true then paid=true end
+            end
+            read(btn)
+            for _,o in ipairs(btn:GetDescendants()) do
+                if o:IsA("GuiObject") then read(o) end
+            end
+            -- Include sibling price labels/icons if the button is the only control in its offer card.
+            local parent=btn.Parent
+            if parent and parent:IsA("GuiObject") then
+                local buttons=0
+                for _,o in ipairs(parent:GetDescendants()) do if o:IsA("GuiButton") then buttons=buttons+1 end end
+                if buttons==1 then
+                    read(parent)
+                    for _,o in ipairs(parent:GetDescendants()) do if o:IsA("GuiObject") then read(o) end end
+                end
+            end
+            return x2 and free and not paid,x2 and not paid
+        end
+        local function topButton(p,btn)
+            local ok,objs=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return false end
+            for _,o in ipairs(objs) do
+                if visible(o) or o:IsDescendantOf(gui) then
+                    if o==btn or o:IsDescendantOf(btn) then return true end
+                    if o:IsA("GuiButton") or o:IsA("TextBox") or o.Active then return false end
+                end
+            end
+            return false
+        end
+        local function clearMenu()
+            if GS.MenuIsOpen or UIS:GetFocusedTextBox() then return false end
+            local ok,v=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
+            return not (ok and v)
+        end
+        local function stop(msg)
+            enabled=false
+            paint(msg or "Auto X2 aus")
+        end
+        local function add(o)
+            if o:IsA("GuiButton") and not o:IsDescendantOf(gui) then candidates[o]=true end
+        end
+        for _,o in ipairs(pg:GetDescendants()) do add(o) end
+        bind(pg.DescendantAdded,add,pageConnections)
+        bind(pg.DescendantRemoving,function(o) candidates[o]=nil; attempted[o]=nil end,pageConnections)
+        toggle=ctx.button(panel,"AUTO X2: AUS",12,0,270,36,function()
+            if enabled then stop(); return end
+            local ok,v=pcall(function() return game:GetService("VirtualInputManager") end)
+            if not ok or not v then stop("Touch-API nicht verfuegbar"); return end
+            driver=v
+            enabled=true; paint("Suche kostenlose x2-Boni ...")
+            if not minimized then toggleMin() end
+        end,pageConnections,C.card,C.cyan)
+        local back=ctx.button(panel,"Bibliothek",12,0,270,32,function() renderHub() end,pageConnections,C.card)
+        local nextScan=0
+        bind(RS.Heartbeat,function()
+            if not alive or dead or not enabled or not minimized or not clearMenu() or game.PlaceId~=place then return end
+            local now=os.clock()
+            if now<nextScan then return end
+            nextScan=now+0.15
+            local uncertain=0
+            for btn in pairs(candidates) do
+                if not visible(btn) then attempted[btn]=nil
+                elseif not attempted[btn] then
+                    local safe,possible=inspect(btn)
+                    if possible and not safe then uncertain=uncertain+1 end
+                    if safe then
+                        local p=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                        if btn.AbsoluteSize.X>1 and btn.AbsoluteSize.Y>1 and topButton(p,btn) then
+                            local stillSafe=inspect(btn)
+                            if stillSafe then
+                                attempted[btn]=true
+                                local ok,err=pcall(function()
+                                    driver:SendTouchEvent(987662,Enum.UserInputState.Begin.Value,p.X,p.Y)
+                                    driver:SendTouchEvent(987662,Enum.UserInputState.End.Value,p.X,p.Y)
+                                end)
+                                if not ok then
+                                    pcall(function() driver:SendTouchEvent(987662,Enum.UserInputState.End.Value,p.X,p.Y) end)
+                                    stop("Touch-API Fehler | Log"); warn("[INXV CLICKBALL] "..tostring(err)); return
+                                end
+                                taps=taps+1
+                                paint("Kostenloses x2 angetippt")
+                                print("[INXV CLICKBALL] Free x2 touch attempt: "..btn:GetFullName())
+                                return
+                            end
+                        end
+                    end
+                else
+                    local safe=inspect(btn)
+                    if not safe then attempted[btn]=nil end
+                end
+            end
+            if uncertain>0 then paint("x2 sichtbar | Kostenlosigkeit unbestaetigt")
+            else paint("Warte auf eindeutig kostenloses x2") end
+        end,pageConnections)
+        bind(UIS.WindowFocusReleased,function() if enabled then stop("Fokus verloren") end end,pageConnections)
+        layoutPage=function(wide,w,h)
+            rect(panel,0,0,w,h); rect(heading,12,4,w-24,24); rect(note,12,30,w-24,26)
+            rect(status,12,68,w-24,30); rect(count,12,104,w-24,23)
+            rect(toggle,12,138,w-24,36); rect(back,12,h-39,w-24,32)
+        end
+        fit()
+        return function() alive=false; enabled=false; table.clear(candidates); table.clear(attempted) end
+    end
+}
+table.insert(modules,clickball)
 local function swap(which,build)
     transition=transition+1; local id=transition
     tw(body,0.16,{GroupTransparency=1})
@@ -4577,13 +4739,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 0 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 1 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 0 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 1 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
