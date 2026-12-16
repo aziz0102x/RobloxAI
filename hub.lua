@@ -1,4 +1,4 @@
--- Inxv Hub v14.4 Beta | Mobile-first module launcher
+-- Inxv Hub v14.5 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 4 . 4 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 4 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4684,6 +4684,39 @@ local clickball={
             local ok,v=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
             return not (ok and v)
         end
+        local marker=make("Frame",safe,{
+            Name="ClickballTapMarker",AnchorPoint=Vector2.new(0.5,0.5),
+            Size=UDim2.fromOffset(48,48),BackgroundTransparency=1,BorderSizePixel=0,
+            Active=false,Interactable=false,Visible=false,ZIndex=90
+        })
+        corner(marker,24)
+        local markerStroke=make("UIStroke",marker,{Color=C.cyan,Thickness=3,Transparency=0})
+        local dot=make("Frame",marker,{
+            AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+            Size=UDim2.fromOffset(8,8),BackgroundColor3=C.cyan,BorderSizePixel=0,
+            Active=false,Interactable=false,ZIndex=91
+        })
+        corner(dot,8)
+        local markerText=make("TextLabel",marker,{
+            AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,1,6),
+            Size=UDim2.fromOffset(125,20),BackgroundTransparency=1,
+            TextColor3=C.cyan,TextStrokeTransparency=0.15,
+            TextSize=12,Font=Enum.Font.GothamBold,Text="TIPP",Active=false,Interactable=false,ZIndex=91
+        })
+        local markerEpoch=0
+        local function showTap(point,mode)
+            if not alive or not marker.Parent then return end
+            markerEpoch=markerEpoch+1
+            local epoch=markerEpoch
+            local tint=mode=="hit" and C.green or (mode=="miss" and C.red or C.cyan)
+            marker.Position=UDim2.fromOffset(point.X-safe.AbsolutePosition.X,point.Y-safe.AbsolutePosition.Y)
+            markerStroke.Color=tint; dot.BackgroundColor3=tint; markerText.TextColor3=tint
+            markerText.Text=mode=="hit" and "AKTIVIERT" or (mode=="miss" and "KEIN TREFFER" or "TIPP")
+            marker.Visible=true
+            task.delay(mode=="tap" and 0.6 or 0.85,function()
+                if alive and marker.Parent and markerEpoch==epoch then marker.Visible=false end
+            end)
+        end
         local function finishPending()
             local rec=pending
             if not rec then return end
@@ -4708,12 +4741,14 @@ local clickball={
                     rec.hit=true; hits=hits+1
                     feedbackUntil=os.clock()+2
                     paint("X2 aktiviert | "..hits.." Treffer")
+                    showTap(rec.point,"hit")
                     print("[INXV CLICKBALL] Activated: "..btn:GetFullName())
                 end
             end)
             task.spawn(function()
                 local ok,err=pcall(function()
                     rec.down=true
+                    showTap(point,"tap")
                     driver:SendTouchEvent(987662,Enum.UserInputState.Begin.Value,point.X,point.Y)
                     taps=taps+1
                     task.wait(0.055)
@@ -4733,6 +4768,7 @@ local clickball={
                 if not rec.hit then
                     feedbackUntil=os.clock()+2
                     paint("Tipp gesendet | Aktivierung fehlt")
+                    showTap(rec.point,"miss")
                     print("[INXV CLICKBALL] No Activated signal: "..btn:GetFullName())
                 end
                 finishPending()
@@ -4831,6 +4867,7 @@ local clickball={
             alive=false; enabled=false; finishPending()
             table.clear(candidates); table.clear(attempted); table.clear(labels); table.clear(reported)
             if icon.Parent then icon:Destroy() end
+            if marker.Parent then marker:Destroy() end
         end
     end
 }
@@ -4856,13 +4893,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 4 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 5 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 4 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 5 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
