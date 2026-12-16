@@ -1,4 +1,4 @@
--- Inxv Hub v15.3 Beta | Mobile-first module launcher
+-- Inxv Hub v15.4 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -123,7 +123,7 @@ corner(logo,10); stroke(logo,C.muted,1)
 local logoText=label(logo,"X",0,0,30,30,17,C.white,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv",52,6,250,20,16,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 5 . 3 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 5 . 4 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,50),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4610,14 +4610,14 @@ local clickball={
         local status=label(panel,"Aus | Spielsteuerung frei",12,68,270,30,12,C.cyan)
         status.TextWrapped=true
         local count=label(panel,"Versuche: 0 | Aktiviert: 0",12,104,270,23,12,C.white)
-        local icon=make("TextButton",safe,{Name="ClickballStatus",AnchorPoint=Vector2.new(1,0.5),
-            Position=UDim2.new(1,-14,0.38,0),Size=UDim2.fromOffset(48,48),BackgroundColor3=C.card,
+        local icon=make("TextButton",safe,{Name="ClickballStatus",AnchorPoint=Vector2.new(0.5,0),
+            Position=UDim2.new(0.5,55,0,6),Size=UDim2.fromOffset(42,32),BackgroundColor3=C.card,
             TextColor3=C.cyan,Text="X2",TextSize=13,Font=Enum.Font.GothamBold,AutoButtonColor=false,
             BorderSizePixel=0,Visible=false,ZIndex=30})
-        corner(icon,24); stroke(icon,C.cyan,1.5)
+        corner(icon,12); stroke(icon,C.cyan,1)
         local hint=make("TextLabel",icon,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,0,1,3),
             Size=UDim2.fromOffset(155,30),BackgroundColor3=C.bg,BackgroundTransparency=0.1,
-            TextColor3=C.white,TextSize=10,TextWrapped=true,Text="",ZIndex=31})
+            TextColor3=C.white,TextSize=10,TextWrapped=true,Text="",ZIndex=31,Visible=false,Active=false,Interactable=false})
         corner(hint,7)
         local toggle
         local function paint(msg)
@@ -4628,6 +4628,7 @@ local clickball={
             icon.Text=enabled and "X2 AN" or "X2 AUS"
             icon.TextColor3=enabled and C.green or C.cyan
             hint.Text=status.Text
+            hint.Visible=false
         end
         local function normalize(v)
             return string.lower(tostring(v or "")):gsub("<[^>]*>",""):gsub("%s+",""):gsub("×","x"):gsub("❤️",""):gsub("❤",""):gsub("♥","")
@@ -4868,9 +4869,40 @@ local clickball={
         print("[INXV CLICKBALL] Modul geoeffnet | PlaceId "..tostring(place))
         local back=ctx.button(panel,"Bibliothek",12,0,270,32,function() renderHub() end,pageConnections,C.card)
         local nextScan=0
+        local nextDiagnostic=0
+        local lastDiagnostic=""
+        local function diagnose()
+            local state={}
+            for obj in pairs(labels) do
+                local t=normalize(obj.Text)
+                if t=="los" or t=="go" then
+                    local p=obj
+                    while p and p~=pg and not p:IsA("GuiButton") do p=p.Parent end
+                    local isVisible=visible(obj)
+                    local status=isVisible and "sichtbar" or "ausgeblendet"
+                    if isVisible and p and p:IsA("GuiButton") then
+                        local center=p.AbsolutePosition+p.AbsoluteSize*0.5
+                        status=status..(topButton(center,p) and "/frei" or "/verdeckt oder inaktiv")
+                    end
+                    state[#state+1]=obj:GetFullName().."="..status
+                end
+            end
+            table.sort(state)
+            local ok,preferred=pcall(function() return tostring(UIS.PreferredInput) end)
+            local msg="Eingabe "..tostring(UIS:GetLastInputType()).." | Modus "..(ok and preferred or "?").." | LOS: "..(#state>0 and table.concat(state,"; ") or "kein Textobjekt gefunden")
+            if msg~=lastDiagnostic then
+                lastDiagnostic=msg
+                print("[INXV CLICKBALL] "..msg)
+            end
+        end
         bind(RS.Heartbeat,function()
             if not alive or dead then return end
             if icon.Visible~=minimized then paint() end
+            if os.clock()>=nextDiagnostic then
+                nextDiagnostic=os.clock()+1
+                local ok,err=pcall(diagnose)
+                if not ok then warn("[INXV CLICKBALL] Diagnose: "..tostring(err)); nextDiagnostic=os.clock()+10 end
+            end
             if not enabled or not minimized or game.PlaceId~=place then return end
             if not clearMenu() then marker.Visible=false; paint("Pause: Konsole / Menue offen"); return end
             if pending or next(touches) or os.clock()-lastTouch<0.15 then return end
@@ -4946,13 +4978,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 3 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 4 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv"; subtitle.Text="V 1 5 . 3 BETA   /   LIBRARY"
+        title.Text="Inxv"; subtitle.Text="V 1 5 . 4 BETA   /   LIBRARY"
         local heading=label(body,"Bibliothek",4,0,200,30,23,C.white,Enum.Font.GothamBold)
         local hint=label(body,"",5,30,200,17,11,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,
