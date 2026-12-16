@@ -1,4 +1,4 @@
--- Inxv Hub v14.5 Beta | Mobile-first module launcher
+-- Inxv Hub v14.6 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -127,7 +127,7 @@ make("UIGradient",logo,{Rotation=45,Color=ColorSequence.new(C.purple,C.cyan)})
 local logoText=label(logo,"X",0,0,40,40,23,C.bg,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv Hub",62,10,250,23,19,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 4 . 5 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 4 . 6 BETA   /   READY",63,33,250,15,10,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4569,6 +4569,7 @@ local clickball={
         local pending=nil
         local feedbackUntil=0
         local driver=nil
+        local virtualInput=nil
         local RS=game:GetService("RunService")
         local place=game.PlaceId
         local heading=label(panel,"CLICKBALL / AUTO X2",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
@@ -4717,15 +4718,24 @@ local clickball={
                 if alive and marker.Parent and markerEpoch==epoch then marker.Visible=false end
             end)
         end
+        local function sendInput(rec,down)
+            if rec.method=="mouse" then
+                virtualInput:SendMouseButton(rec.point,Enum.UserInputType.MouseButton1,down,0)
+            else
+                driver:SendTouchEvent(987662,down and Enum.UserInputState.Begin.Value or Enum.UserInputState.End.Value,rec.point.X,rec.point.Y)
+            end
+        end
         local function finishPending()
             local rec=pending
             if not rec then return end
             pending=nil
-            if rec.down and driver then
-                pcall(function() driver:SendTouchEvent(987662,Enum.UserInputState.End.Value,rec.point.X,rec.point.Y) end)
+            if rec.down then
+                pcall(sendInput,rec,false)
                 rec.down=false
             end
             if rec.connection then rec.connection:Disconnect() end
+            if rec.began then rec.began:Disconnect() end
+            if rec.ended then rec.ended:Disconnect() end
         end
         local function stop(msg)
             enabled=false
@@ -4734,42 +4744,55 @@ local clickball={
         end
         local function tapBonus(btn,point)
             if pending or not enabled or not alive then return end
-            local rec={button=btn,point=point,down=false,hit=false}
+            local attempt=attempted[btn] and attempted[btn].tries or 1
+            local method=(virtualInput and (attempt>1 or not driver)) and "mouse" or "touch"
+            if not driver and not virtualInput then stop("Keine Eingabe-API"); return end
+            local rec={button=btn,point=point,down=false,hit=false,method=method,starts=0,ends=0}
             pending=rec
+            markerEpoch=markerEpoch+1; marker.Visible=false
+            local function matching(input)
+                return (method=="touch" and input.UserInputType==Enum.UserInputType.Touch)
+                    or (method=="mouse" and input.UserInputType==Enum.UserInputType.MouseButton1)
+            end
+            rec.began=btn.InputBegan:Connect(function(input) if pending==rec and matching(input) then rec.starts=rec.starts+1 end end)
+            rec.ended=btn.InputEnded:Connect(function(input) if pending==rec and matching(input) then rec.ends=rec.ends+1 end end)
             rec.connection=btn.Activated:Connect(function()
                 if pending==rec and not rec.hit then
                     rec.hit=true; hits=hits+1
                     feedbackUntil=os.clock()+2
                     paint("X2 aktiviert | "..hits.." Treffer")
-                    showTap(rec.point,"hit")
-                    print("[INXV CLICKBALL] Activated: "..btn:GetFullName())
+                    if not rec.down then showTap(rec.point,"hit") end
+                    print("[INXV CLICKBALL] Activated ("..rec.method.."): "..btn:GetFullName())
                 end
             end)
             task.spawn(function()
                 local ok,err=pcall(function()
+                    if not enabled or not inspect(btn) or not topButton(point,btn) then
+                        finishPending(); return
+                    end
                     rec.down=true
-                    showTap(point,"tap")
-                    driver:SendTouchEvent(987662,Enum.UserInputState.Begin.Value,point.X,point.Y)
+                    sendInput(rec,true)
                     taps=taps+1
-                    task.wait(0.055)
+                    task.wait(0.075)
                     if pending~=rec then return end
-                    driver:SendTouchEvent(987662,Enum.UserInputState.End.Value,point.X,point.Y)
+                    sendInput(rec,false)
                     rec.down=false
+                    showTap(point,rec.hit and "hit" or "tap")
                 end)
                 if pending~=rec then return end
                 if not ok then
-                    stop("Touch-API Fehler | Log")
-                    warn("[INXV CLICKBALL] "..tostring(err)); return
+                    stop("Eingabe-API Fehler | Log")
+                    warn("[INXV CLICKBALL] "..rec.method..": "..tostring(err)); return
                 end
                 task.wait(0.35)
                 if pending~=rec then return end
                 local previous=attempted[btn]
-                local retry=previous and previous.tries<2 and not rec.hit and inspect(btn) and visible(btn)
+                local retry=previous and previous.tries<2 and not rec.hit and virtualInput~=nil and rec.method=="touch" and rec.starts==0 and inspect(btn) and visible(btn)
                 if not rec.hit then
                     feedbackUntil=os.clock()+2
                     paint("Tipp gesendet | Aktivierung fehlt")
                     showTap(rec.point,"miss")
-                    print("[INXV CLICKBALL] No Activated signal: "..btn:GetFullName())
+                    print(string.format("[INXV CLICKBALL] %s | Button InputBegan: %d | InputEnded: %d | Activated: 0 | %s",rec.method,rec.starts,rec.ends,btn:GetFullName()))
                 end
                 finishPending()
                 if retry then previous.retryAt=os.clock()+0.25 end
@@ -4789,8 +4812,11 @@ local clickball={
         local function switch()
             if enabled then stop(); return end
             local ok,v=pcall(function() return game:GetService("VirtualInputManager") end)
-            if not ok or not v then stop("Touch-API nicht verfuegbar"); return end
-            driver=v
+            driver=ok and v or nil
+            local available,vi=pcall(function() return UIS:CreateVirtualInput() end)
+            virtualInput=available and vi or nil
+            if not driver and not virtualInput then stop("Keine Eingabe-API verfuegbar"); return end
+            print("[INXV CLICKBALL] Touch: "..tostring(driver~=nil).." | VirtualInput: "..tostring(virtualInput~=nil))
             enabled=true; paint("Suche kostenlose x2-Boni ...")
             print("[INXV CLICKBALL] AN | PlaceId "..tostring(place))
             if not minimized then toggleMin() end
@@ -4893,13 +4919,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 5 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 4 . 6 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 5 BETA   /   LIBRARY"
+        title.Text="Inxv Hub"; subtitle.Text="V 1 4 . 6 BETA   /   LIBRARY"
         local heading=label(body,"Deine Spiele",2,0,340,27,22,C.white,Enum.Font.GothamBlack)
         local hint=label(body,"Wähle ein verfügbares Modul",3,29,340,20,12,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
