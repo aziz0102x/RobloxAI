@@ -1,4 +1,4 @@
--- Inxv Hub v15.7 Beta | Mobile-first module launcher
+-- Inxv Hub v15.8 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -123,7 +123,7 @@ corner(logo,10); stroke(logo,C.muted,1)
 local logoText=label(logo,"X",0,0,30,30,17,C.white,Enum.Font.GothamBlack)
 logoText.TextXAlignment=Enum.TextXAlignment.Center
 local title=label(head,"Inxv",52,6,250,20,16,C.white,Enum.Font.GothamBold)
-local subtitle=label(head,"V 1 5 . 7 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
+local subtitle=label(head,"V 1 5 . 8 BETA",53,26,250,14,9,C.muted,Enum.Font.GothamMedium)
 local body=make("CanvasGroup",shell,{Position=UDim2.fromOffset(12,50),Size=UDim2.fromOffset(596,224),BackgroundTransparency=1})
 local footer=label(shell,"",0,0,1,1,10,C.muted)
 footer.Visible=false
@@ -4946,6 +4946,375 @@ local clickball={
     end
 }
 table.insert(modules,clickball)
+-- Separate manual profile for the purple hand x2 bonus; only where permitted.
+local rangeX2={
+    id="range-x2",title="Reichweite X2",description="Lila Hand / Gratisbonus",icon="2",demo=true,
+    build=function(ctx)
+        local panel=section(ctx.body)
+        local alive,enabled=false,false
+        alive=true
+        local candidates,attempted,labels={},{},{}
+        local reported={}
+        local foundCount,hits=0,0
+        local input=nil
+        local mobile=UIS.TouchEnabled
+        local pending=nil
+        local syntheticTouchId=987662
+        local feedbackUntil=0
+        local touches={}
+        local lastTouch=-math.huge
+        local RS=game:GetService("RunService")
+        local place=game.PlaceId
+        local heading=label(panel,"REICHWEITE / AUTO X2",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
+        local note=label(panel,"Lila Hand x2 | Keine Robux",12,30,270,26,12,C.muted)
+        local status=label(panel,"Aus | Spielsteuerung frei",12,68,270,30,12,C.cyan)
+        status.TextWrapped=true
+        local count=label(panel,"Versuche: 0 | Aktiviert: 0",12,104,270,23,12,C.white)
+        local toggle
+        local function paint(msg)
+            if toggle then toggle.Text=enabled and "AUTO X2: AN" or "AUTO X2: AUS" end
+            if msg then status.Text=msg end
+            count.Text=string.format("Versuche: %d | Aktiviert: %d",foundCount,hits)
+        end
+        local function normalize(v)
+            return string.lower(tostring(v or "")):gsub("<[^>]*>",""):gsub("%s+",""):gsub("×","x"):gsub("❤️",""):gsub("❤",""):gsub("♥","")
+        end
+        local function visible(o)
+            if not o or not o:IsDescendantOf(pg) or o:IsDescendantOf(gui) then return false end
+            local p=o
+            while p and p~=pg do
+                if p:IsA("GuiObject") and not p.Visible then return false end
+                if (p:IsA("ScreenGui") or p:IsA("BillboardGui") or p:IsA("SurfaceGui")) and not p.Enabled then return false end
+                p=p.Parent
+            end
+            return true
+        end
+        local function hasHand(v)
+            local raw=string.lower(tostring(v or "")):gsub("<[^>]*>","")
+            return raw:find("👆",1,true)~=nil or raw:find("☝",1,true)~=nil
+                or raw:find("hand",1,true)~=nil or raw:find("finger",1,true)~=nil
+                or raw:find("pointer",1,true)~=nil or raw=="tapicon" or raw=="clickicon"
+        end
+        local function isPurple(c)
+            local h,s,v=c:ToHSV()
+            return h>=0.69 and h<=0.90 and s>=0.32 and v>=0.38
+        end
+        local function nearUpperLeft(btn)
+            local camera=WS.CurrentCamera
+            if not camera then return false end
+            local v=camera.ViewportSize
+            local size=btn.AbsoluteSize
+            local p=btn.AbsolutePosition+size*0.5
+            return v.X>0 and v.Y>0 and p.X>=0 and p.X<=v.X*0.34 and p.Y>=0 and p.Y<=v.Y*0.56
+                and size.X>=18 and size.Y>=18 and size.X<=v.X*0.23 and size.Y<=v.Y*0.38
+                and size.X/size.Y>=0.60 and size.X/size.Y<=1.65
+        end
+        local function inspect(btn)
+            if not visible(btn) then return false,false,"Nicht sichtbar" end
+            if not btn.Interactable or not btn.Active then return false,false,"Nicht interaktiv" end
+            local x2,free,paid,hand,purple=false,false,false,false,false
+            local function read(o,visual)
+
+                if not visible(o) then return end
+                local n=string.lower(o.Name)
+                local text=""
+                if o:IsA("TextLabel") or o:IsA("TextButton") then
+                    if visual and hasHand(o.Text) then hand=true end
+                    text=normalize(o.Text):gsub("👆",""):gsub("☝",""):gsub("️","")
+                end
+                if visual then
+                    if hasHand(o.Name) then hand=true end
+                    for _,key in ipairs({"BonusType","RewardType","Currency","IconName"}) do
+                        if hasHand(o:GetAttribute(key)) then hand=true end
+                    end
+                    if o.BackgroundTransparency<0.7 and isPurple(o.BackgroundColor3) then purple=true end
+                    if (o:IsA("ImageButton") or o:IsA("ImageLabel")) and o.ImageTransparency<0.7 and isPurple(o.ImageColor3) then purple=true end
+                    for _,child in ipairs(o:GetChildren()) do
+                        if child:IsA("UIGradient") and child.Enabled then
+                            for _,keypoint in ipairs(child.Color.Keypoints) do
+                                if isPurple(keypoint.Value) then purple=true end
+                            end
+                        end
+                    end
+                end
+                if text=="2x" or text=="x2" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" or text=="2xgratis" or text=="x2gratis" then x2=true end
+                local mult=tonumber(o:GetAttribute("Multiplier"))
+                if mult and mult~=2 then paid=true end
+                if text=="free" or text=="kostenlos" or text=="gratis" or text=="2xfree" or text=="x2free" or text=="2xkostenlos" or text=="x2kostenlos" or text=="2xgratis" or text=="x2gratis" then free=true end
+                if o:GetAttribute("IsFree")==true or o:GetAttribute("Free")==true then free=true end
+                for _,key in ipairs({"Price","Cost","RobuxPrice","RobuxCost","ProductId","GamePassId","DeveloperProductId"}) do
+                    local v=tonumber(o:GetAttribute(key))
+                    if v and v>0 then paid=true end
+                    if v==0 and (key=="Price" or key=="Cost" or key=="RobuxPrice" or key=="RobuxCost") then free=true end
+                end
+                if text:find("robux",1,true) or text:find("",1,true) or text:find("",1,true)
+                    or text:find("r$",1,true) or n:find("robux",1,true) or n:find("purchase",1,true)
+                    or n:find("premium",1,true) or n:find("gamepass",1,true)
+                    or n:find("productid",1,true) or n:find("price",1,true)
+                    or text:match("^%d+$") then paid=true end
+                if o:GetAttribute("IsPaid")==true or o:GetAttribute("RequiresRobux")==true then paid=true end
+            end
+            read(btn,true)
+            for _,o in ipairs(btn:GetDescendants()) do
+                if o:IsA("GuiObject") then read(o,true) end
+            end
+            -- Include sibling price labels/icons if the button is the only control in its offer card.
+            local parent=btn.Parent
+            if parent and parent:IsA("GuiObject") then
+                local buttons=0
+                for _,o in ipairs(parent:GetDescendants()) do if o:IsA("GuiButton") then buttons=buttons+1 end end
+                if buttons==1 then
+                    -- Read nearby siblings for the x2 badge and paid markers, never
+                    -- use unrelated large parent backgrounds as purple evidence.
+                    local size=btn.AbsoluteSize
+                    local center=btn.AbsolutePosition+size*0.5
+                    local function closeVisual(o)
+                        local os=o.AbsoluteSize
+                        local op=o.AbsolutePosition+os*0.5
+                        return os.X<=size.X*1.6 and os.Y<=size.Y*1.6
+                            and (op-center).Magnitude<=math.max(size.X,size.Y)*0.85
+                    end
+                    read(parent,closeVisual(parent))
+                    for _,o in ipairs(parent:GetDescendants()) do
+                        if o:IsA("GuiObject") then read(o,closeVisual(o)) end
+                    end
+                end
+            end
+            -- Screenshot-specific visual signature: exact x2, compact target at upper left,
+            -- purple color and/or named hand evidence. Paid metadata always vetoes.
+            local positionOK=nearUpperLeft(btn)
+            local signature=purple or (hand and free)
+            local eligible=positionOK and signature
+            local reason=paid and "Preismerkmal" or (not positionOK and "Falscher Bereich" or (not signature and "Lila Hand nicht eindeutig" or "Lila x2"))
+            return x2 and eligible and not paid,x2,reason
+        end
+        local function topButton(p,btn)
+            local ok,objs=pcall(function() return pg:GetGuiObjectsAtPosition(p.X,p.Y) end)
+            if not ok then return false end
+            for _,o in ipairs(objs) do
+                if visible(o) or o:IsDescendantOf(gui) then
+                    if o==btn or o:IsDescendantOf(btn) then return true end
+                    if o:IsA("GuiButton") or o:IsA("TextBox") or o.Active then return false end
+                end
+            end
+            return false
+        end
+        local function clearMenu()
+            if GS.MenuIsOpen or UIS:GetFocusedTextBox() then return false end
+            local ok,v=pcall(function() return game:GetService("StarterGui"):GetCore("DevConsoleVisible") end)
+            return not (ok and v)
+        end
+        local function send(rec,down,cancel)
+            if mobile then
+                local state=down and Enum.UserInputState.Begin or (cancel and Enum.UserInputState.Cancel or Enum.UserInputState.End)
+                input:SendTouchEvent(syntheticTouchId,state.Value,rec.screen.X,rec.screen.Y)
+            else
+                input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,down,0)
+            end
+        end
+        local function finish()
+            local rec=pending
+            if not rec then return end
+            pending=nil
+            if rec.down then
+                -- Cancel/release any outstanding synthetic input before discarding the driver.
+                pcall(send,rec,false,true)
+                rec.down=false
+            end
+            if rec.connection then rec.connection:Disconnect() end
+        end
+        local function stop(msg)
+            enabled=false
+            finish()
+            input=nil
+            paint(msg or "Auto X2 aus")
+        end
+        local function canTap(btn,p)
+            return alive and enabled and minimized and clearMenu() and not next(touches)
+                and os.clock()-lastTouch>=0.15 and inspect(btn) and topButton(p,btn)
+        end
+        local function tapBonus(btn)
+            if pending or not input then return end
+            local point=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+            if not canTap(btn,point) then return end
+            local inset=GS:GetGuiInset()
+            local rec={point=point,screen=point+inset,down=false,hit=false}
+            pending=rec
+            attempted[btn]=true
+            rec.connection=btn.Activated:Connect(function(event)
+                if pending==rec and event and event.UserInputType==(mobile and Enum.UserInputType.Touch or Enum.UserInputType.MouseButton1) then rec.hit=true end
+            end)
+            task.spawn(function()
+                local ok,err=pcall(function()
+                    if mobile then
+                        -- Never send mouse events on touch devices. Keep the existing GUI hit-test
+                        -- and paid-offer veto; use one paired touch at the revalidated center.
+                        local center=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                        if not canTap(btn,center) then attempted[btn]=nil; finish(); return end
+                        rec.point=center; rec.screen=center+GS:GetGuiInset()
+                        local camera=WS.CurrentCamera
+                        local bounds=camera and camera.ViewportSize
+                        if not bounds or rec.screen.X<0 or rec.screen.Y<0 or rec.screen.X>=bounds.X or rec.screen.Y>=bounds.Y then
+                            finish(); return
+                        end
+                        rec.down=true
+                        send(rec,true)
+                        foundCount=foundCount+1
+                        RS.RenderStepped:Wait()
+                        if pending~=rec then return end
+                        local newCenter=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                        if not enabled or not minimized or not clearMenu() or not inspect(btn) or not topButton(rec.point,btn)
+                            or (newCenter-rec.point).Magnitude>math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20 then
+                            finish(); return
+                        end
+                        send(rec,false); rec.down=false
+                        return
+                    end
+                    input:SendMousePosition(rec.screen)
+                    RS.RenderStepped:Wait()
+                    if pending~=rec then return end
+                    local actual=UIS:GetMouseLocation()
+                    local desired=btn.AbsolutePosition+btn.AbsoluteSize*0.5+GS:GetGuiInset()
+                    local error=desired-actual
+                    if error.Magnitude>4 then
+                        -- Correct pointer movement only; never click an unverified location.
+                        rec.screen=rec.screen+error
+                        local camera=WS.CurrentCamera
+                        local bounds=camera and camera.ViewportSize
+                        if not bounds or rec.screen.X<0 or rec.screen.Y<0 or rec.screen.X>=bounds.X or rec.screen.Y>=bounds.Y then
+                            paint("Zeiger ausserhalb | Kein Klick"); finish(); return
+                        end
+                        input:SendMousePosition(rec.screen)
+                        RS.RenderStepped:Wait()
+                        if pending~=rec then return end
+                        actual=UIS:GetMouseLocation()
+                    end
+                    local center=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                    local actualGui=actual-GS:GetGuiInset()
+                    rec.point=actualGui
+                    if not canTap(btn,actualGui) or (center-actualGui).Magnitude>math.min(4,math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20) then
+                        feedbackUntil=os.clock()+1.5
+                        paint("Zeiger versetzt | Kein Klick")
+                        print(string.format("[INXV RANGE X2] Ziel %.0f,%.0f | Zeiger %.0f,%.0f | Abbruch",center.X,center.Y,actualGui.X,actualGui.Y))
+                        finish(); return
+                    end
+                    rec.down=true
+                    send(rec,true)
+                    foundCount=foundCount+1
+                    -- Paired press/release at the same position; no held touch or modal GUI.
+                    send(rec,false)
+                    rec.down=false
+                end)
+                if pending~=rec then return end
+                if not ok then
+                    warn("[INXV RANGE X2] Eingabe: "..tostring(err))
+                    stop("Eingabe nicht verfuegbar"); return
+                end
+                task.wait(0.30)
+                if pending~=rec then return end
+                if rec.hit then hits=hits+1 end
+                feedbackUntil=os.clock()+1.5
+                paint(rec.hit and "X2 aktiviert" or "Klick ohne Aktivierung")
+                print("[INXV RANGE X2] "..(mobile and "Touch" or "Mouse").." | Activated: "..tostring(rec.hit))
+                finish()
+                -- A missing Activated signal is not a reason to disable the user's toggle.
+                -- Keep the existing per-bonus attempt guard and never fall back to mouse on mobile.
+                if mobile and not rec.hit then
+                    paint("Touch nicht bestaetigt | Auto X2 bleibt an")
+                end
+            end)
+        end
+        local function add(o)
+            if o:IsDescendantOf(gui) then return end
+            if o:IsA("GuiButton") then candidates[o]=true end
+            if o:IsA("TextLabel") or o:IsA("TextButton") then labels[o]=true end
+        end
+        local function reportOnce(key,msg)
+            if reported[key]~=msg then reported[key]=msg; print("[INXV RANGE X2] "..msg) end
+        end
+        for _,o in ipairs(pg:GetDescendants()) do add(o) end
+        bind(pg.DescendantAdded,add,pageConnections)
+        bind(pg.DescendantRemoving,function(o) candidates[o]=nil; attempted[o]=nil; labels[o]=nil; reported[o]=nil end,pageConnections)
+        bind(UIS.InputBegan,function(i)
+            if i.UserInputType==Enum.UserInputType.Touch then touches[i]=true; lastTouch=os.clock() end
+        end,pageConnections)
+        bind(UIS.InputEnded,function(i)
+            if i.UserInputType==Enum.UserInputType.Touch then touches[i]=nil; lastTouch=os.clock() end
+        end,pageConnections)
+        local function switch()
+            if enabled then stop(); return end
+            local ok,v=pcall(function()
+                if mobile then return game:GetService("VirtualInputManager") end
+                return UIS:CreateVirtualInput()
+            end)
+            if not ok or not v then paint(mobile and "Touch-Eingabe nicht verfuegbar" or "Virtuelle Eingabe nicht verfuegbar"); return end
+            input=v
+            enabled=true; table.clear(attempted)
+            paint("Warte auf kostenloses x2")
+            if not minimized then toggleMin() end
+            paint()
+        end
+        toggle=ctx.button(panel,"AUTO X2: AUS",12,0,270,36,switch,pageConnections,C.card,C.cyan)
+        print("[INXV RANGE X2] Modul geoeffnet | PlaceId "..tostring(place))
+        local back=ctx.button(panel,"Bibliothek",12,0,270,32,function() renderHub() end,pageConnections,C.card)
+        local nextScan=0
+        bind(RS.Heartbeat,function()
+            if not alive or dead then return end
+            if not enabled or not minimized or game.PlaceId~=place then return end
+            if not clearMenu() then finish(); paint("Pause: Konsole / Menue offen"); return end
+            if pending or next(touches) or os.clock()-lastTouch<0.15 then return end
+            local now=os.clock()
+            if now<nextScan then return end
+            nextScan=now+0.15
+            local uncertain,seen=0,0
+            for obj in pairs(labels) do
+                if visible(obj) then
+                    local t=normalize(obj.Text)
+                    if t=="2x" or t=="x2" or t=="2xfree" or t=="x2free" or t=="2xkostenlos" or t=="x2kostenlos" or t=="2xgratis" or t=="x2gratis" then
+                        seen=seen+1
+                        local p=obj
+                        while p and p~=pg and not p:IsA("GuiButton") do p=p.Parent end
+                        reportOnce(obj,"X2 Text: "..obj:GetFullName().." | Button: "..(p and p:IsA("GuiButton") and p:GetFullName() or "keiner"))
+                    else reported[obj]=nil end
+                else reported[obj]=nil end
+            end
+            for btn in pairs(candidates) do
+                if not visible(btn) then attempted[btn]=nil
+                else
+                    local eligible,possible,reason=inspect(btn)
+                    if possible then
+                        reportOnce(btn,"X2 Button: "..btn:GetFullName().." | "..reason)
+                        if not eligible then uncertain=uncertain+1 end
+                    end
+                    if eligible and not attempted[btn] then
+                        local point=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                        if btn.AbsoluteSize.X>1 and btn.AbsoluteSize.Y>1 and canTap(btn,point) then
+                            tapBonus(btn)
+                            return
+                        end
+                    elseif not eligible then attempted[btn]=nil end
+                end
+            end
+            if now<feedbackUntil then return end
+            if uncertain>0 then paint("x2 erkannt | Lila Hand / Preis pruefen")
+            elseif seen>0 then paint("x2 Text erkannt | Button pruefen")
+            else paint("Warte auf x2 | Kein passender Text") end
+        end,pageConnections)
+        bind(UIS.WindowFocusReleased,function() table.clear(touches); if enabled then stop("Fokus verloren") end end,pageConnections)
+        layoutPage=function(wide,w,h)
+            rect(panel,0,0,w,h); rect(heading,12,4,w-24,24); rect(note,12,30,w-24,26)
+            rect(status,12,68,w-24,30); rect(count,12,104,w-24,23)
+            rect(toggle,12,138,w-24,36); rect(back,12,h-39,w-24,32)
+        end
+        fit()
+        return function()
+            alive=false; enabled=false; finish(); input=nil
+            table.clear(touches)
+            table.clear(candidates); table.clear(attempted); table.clear(labels); table.clear(reported)
+        end
+    end
+}
+table.insert(modules,rangeX2)
 local function swap(which,build)
     transition=transition+1; local id=transition
     tw(body,0.16,{GroupTransparency=1})
@@ -4967,13 +5336,13 @@ openModule=function(m)
     swap("module",function()
         local names={["drain-water"]="Water",["titan-evolution"]="Titan Evolution",["anime-zombie-arena"]="Zombie Arena",["steal-wild-horse"]="Wild Horse",["dig-empty-desert"]="Desert",["criminal-simulator"]="Criminal",["upgrade-per-kill"]="Upgrade per Kill",["snipe-for-animals"]="Snipe Animals"}
         local tags={["drain-water"]="WATER",["titan-evolution"]="TITAN",["anime-zombie-arena"]="ZOMBIE",["steal-wild-horse"]="HORSE",["dig-empty-desert"]="DESERT",["criminal-simulator"]="CRIMINAL",["upgrade-per-kill"]="UPGRADE",["snipe-for-animals"]="SNIPE"}
-        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 7 BETA   /   "..(tags[m.id] or "GAME")
+        title.Text=names[m.id] or m.title; subtitle.Text="V 1 5 . 8 BETA   /   "..(tags[m.id] or "GAME")
         activeCleanup=m.build({body=body,button=button,label=label,make=make,colors=C,back=renderHub})
     end)
 end
 renderHub=function()
     swap("hub",function()
-        title.Text="Inxv"; subtitle.Text="V 1 5 . 7 BETA   /   LIBRARY"
+        title.Text="Inxv"; subtitle.Text="V 1 5 . 8 BETA   /   LIBRARY"
         local heading=label(body,"Bibliothek",4,0,200,30,23,C.white,Enum.Font.GothamBold)
         local hint=label(body,"",5,30,200,17,11,C.muted)
         local library=make("ScrollingFrame",body,{BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,
