@@ -1,4 +1,4 @@
--- Inxv Hub v15.8 Beta | Mobile-first module launcher
+-- Inxv Hub v15.9 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -4607,8 +4607,9 @@ local clickball={
         local lastTouch=-math.huge
         local RS=game:GetService("RunService")
         local place=game.PlaceId
+        local purplePlace=place==134649509355224
         local heading=label(panel,"CLICKBALL / AUTO X2",12,4,270,24,16,C.cyan,Enum.Font.GothamBold)
-        local note=label(panel,"Gratis x2 Herz | Keine Robux",12,30,270,26,12,C.muted)
+        local note=label(panel,purplePlace and "Lila X2 | Keine Robux" or "Gratis x2 Herz | Keine Robux",12,30,270,26,12,C.muted)
         local status=label(panel,"Aus | Spielsteuerung frei",12,68,270,30,12,C.cyan)
         status.TextWrapped=true
         local count=label(panel,"Versuche: 0 | Aktiviert: 0",12,104,270,23,12,C.white)
@@ -4640,6 +4641,18 @@ local clickball={
         local function inspect(btn)
             if not visible(btn) then return false,false,"Nicht sichtbar" end
             if not btn.Interactable or not btn.Active then return false,false,"Nicht interaktiv" end
+            -- Only the confirmed free AFK target in this experience.
+            if purplePlace then
+                local station=pg:FindFirstChild("AfkStation")
+                local tap=station and station:FindFirstChild("Tap")
+                if not tap or tap:FindFirstChild("Button")~=btn then return false,false,"Anderer Button" end
+                local times=btn:FindFirstChild("Times")
+                if not times or not visible(times) or not (times:IsA("TextLabel") or times:IsA("TextButton")) then
+                    return false,false,"Times fehlt"
+                end
+                local value=normalize(times.Text)
+                if value~="2x" and value~="x2" then return false,false,"Kein X2" end
+            end
             local x2,free,paid,heart=false,false,false,false
             local function read(o)
                 if not visible(o) then return end
@@ -4687,8 +4700,8 @@ local clickball={
             -- User-confirmed Clickball rule: the x2 heart bonus is free.
             -- Explicit paid markers always override the heart rule.
             local heartBonus=x2 and heart
-            local eligible=free or heartBonus
-            local reason=paid and "Preismerkmal" or (heartBonus and "2x Herz" or (free and "Gratis" or "Gratisnachweis fehlt"))
+            local eligible=free or heartBonus or purplePlace
+            local reason=paid and "Preismerkmal" or (purplePlace and "Lila X2") or (heartBonus and "2x Herz" or (free and "Gratis" or "Gratisnachweis fehlt"))
             return x2 and eligible and not paid,x2,reason
         end
         local function topButton(p,btn)
@@ -4916,7 +4929,12 @@ local clickball={
                 if not visible(btn) then attempted[btn]=nil
                 else
                     local eligible,possible,reason=inspect(btn)
-                    if possible and not eligible then uncertain=uncertain+1 end
+                    if possible and not eligible then
+                        uncertain=uncertain+1
+                        if purplePlace then reportOnce(btn,"X2 pausiert | "..reason) end
+                    elseif eligible and purplePlace then
+                        reportOnce(btn,topButton(btn.AbsolutePosition+btn.AbsoluteSize*0.5,btn) and "Lila X2 erkannt | frei" or "Lila X2 erkannt | verdeckt")
+                    else reported[btn]=nil end
                     if eligible and not attempted[btn] then
                         local point=btn.AbsolutePosition+btn.AbsoluteSize*0.5
                         if btn.AbsoluteSize.X>1 and btn.AbsoluteSize.Y>1 and canTap(btn,point) then
