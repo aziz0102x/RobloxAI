@@ -1,4 +1,4 @@
--- Inxv Hub v15.9 Beta | Mobile-first module launcher
+-- Inxv Hub v15.10 Beta | Mobile-first module launcher
 -- Only use game modules in experiences that permit their functionality.
 -- No purchase, trading or external AI services. Optional verified training click event.
 local Players=game:GetService("Players")
@@ -4728,10 +4728,36 @@ local clickball={
                 input:SendMouseButton(rec.screen,Enum.UserInputType.MouseButton1,down,0)
             end
         end
+        local purpleState
+        local function trackPurple()
+            local station=pg:FindFirstChild("AfkStation")
+            local tap=station and station:FindFirstChild("Tap")
+            local btn=tap and tap:FindFirstChild("Button")
+            local times=btn and btn:FindFirstChild("Times")
+            if not btn or not btn:IsA("GuiButton") or not times or not visible(times)
+                or not (times:IsA("TextLabel") or times:IsA("TextButton")) then
+                purpleState=nil
+                return
+            end
+            local value=normalize(times.Text)
+            if value~="x2" and value~="2x" then purpleState=nil; return end
+            local point=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+            local st=purpleState
+            if not st or st.btn~=btn or st.label~=times or
+                (point-st.origin).Magnitude>math.max(32,btn.AbsoluteSize.Magnitude*0.65) then
+                st={btn=btn,label=times,origin=point,tries=0,ready=0,hit=false}
+                purpleState=st
+            end
+            return st
+        end
         local function finish()
             local rec=pending
             if not rec then return end
             pending=nil
+            if rec.bonus then
+                rec.bonus.hit=rec.hit
+                rec.bonus.ready=os.clock()+0.12*rec.bonus.tries
+            end
             if rec.down then
                 -- Cancel/release any outstanding synthetic input before discarding the driver.
                 pcall(send,rec,false,true)
@@ -4749,14 +4775,14 @@ local clickball={
             return alive and enabled and minimized and clearMenu() and not next(touches)
                 and os.clock()-lastTouch>=0.15 and inspect(btn) and topButton(p,btn)
         end
-        local function tapBonus(btn)
+        local function tapBonus(btn,bonus)
             if pending or not input then return end
             local point=btn.AbsolutePosition+btn.AbsoluteSize*0.5
             if not canTap(btn,point) then return end
             local inset=GS:GetGuiInset()
-            local rec={point=point,screen=point+inset,down=false,hit=false}
+            local rec={bonus=bonus,point=point,screen=point+inset,down=false,hit=false}
             pending=rec
-            attempted[btn]=true
+            if bonus then bonus.tries=bonus.tries+1 else attempted[btn]=true end
             rec.connection=btn.Activated:Connect(function(event)
                 if pending==rec and event and event.UserInputType==(mobile and Enum.UserInputType.Touch or Enum.UserInputType.MouseButton1) then rec.hit=true end
             end)
@@ -4779,7 +4805,7 @@ local clickball={
                         RS.RenderStepped:Wait()
                         if pending~=rec then return end
                         local newCenter=btn.AbsolutePosition+btn.AbsoluteSize*0.5
-                        if not enabled or not minimized or not clearMenu() or not inspect(btn) or not topButton(rec.point,btn)
+                        if (bonus and purpleState~=bonus) or not enabled or not minimized or not clearMenu() or not inspect(btn) or not topButton(rec.point,btn)
                             or (newCenter-rec.point).Magnitude>math.min(btn.AbsoluteSize.X,btn.AbsoluteSize.Y)*0.20 then
                             finish(); return
                         end
@@ -4833,8 +4859,7 @@ local clickball={
                 paint(rec.hit and "X2 aktiviert" or "Klick ohne Aktivierung")
                 print("[INXV CLICKBALL] "..(mobile and "Touch" or "Mouse").." | Activated: "..tostring(rec.hit))
                 finish()
-                -- A missing Activated signal is not a reason to disable the user's toggle.
-                -- Keep the existing per-bonus attempt guard and never fall back to mouse on mobile.
+
                 if mobile and not rec.hit then
                     paint("Touch nicht bestaetigt | Auto X2 bleibt an")
                 end
@@ -4865,7 +4890,7 @@ local clickball={
             end)
             if not ok or not v then paint(mobile and "Touch-Eingabe nicht verfuegbar" or "Virtuelle Eingabe nicht verfuegbar"); return end
             input=v
-            enabled=true; table.clear(attempted)
+            enabled=true; purpleState=nil; table.clear(attempted)
             paint("Warte auf kostenloses x2")
             if not minimized then toggleMin() end
             paint()
@@ -4908,10 +4933,29 @@ local clickball={
                 if not ok then warn("[INXV CLICKBALL] Diagnose: "..tostring(err)); nextDiagnostic=os.clock()+10 end
             end
             if not enabled or not minimized or game.PlaceId~=place then return end
+            local bonus=purplePlace and mobile and trackPurple()
             if not clearMenu() then finish(); paint("Pause: Konsole / Menue offen"); return end
             if pending or next(touches) or os.clock()-lastTouch<0.15 then return end
             local now=os.clock()
             if now<nextScan then return end
+            if purplePlace and mobile then
+                nextScan=now+0.05
+                if not bonus or bonus.hit or now<bonus.ready then return end
+                local btn=bonus.btn
+                if bonus.tries>=3 then
+                    reportOnce(btn,"X2 nach 3 Versuchen unbestaetigt")
+                    paint("3 Versuche | Warte auf neues X2")
+                    return
+                end
+                local eligible,_,reason=inspect(btn)
+                if not eligible then reportOnce(btn,"X2 pausiert | "..reason); return end
+                if btn.AbsoluteSize.X<=1 or btn.AbsoluteSize.Y<=1 then return end
+                local center=btn.AbsolutePosition+btn.AbsoluteSize*0.5
+                if not topButton(center,btn) then reportOnce(btn,"X2 verdeckt"); return end
+                reportOnce(btn,"Lila X2 | Versuch "..(bonus.tries+1))
+                tapBonus(btn,bonus)
+                return
+            end
             nextScan=now+0.15
             local uncertain,seen=0,0
             for obj in pairs(labels) do
@@ -4968,6 +5012,7 @@ table.insert(modules,clickball)
 local rangeX2={
     id="range-x2",title="Reichweite X2",description="Lila Hand / Gratisbonus",icon="2",demo=true,
     build=function(ctx)
+        if game.PlaceId==134649509355224 and UIS.TouchEnabled then return clickball.build(ctx) end
         local panel=section(ctx.body)
         local alive,enabled=false,false
         alive=true
